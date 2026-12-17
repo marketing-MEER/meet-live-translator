@@ -148,8 +148,9 @@ button, select, summary, input[type='checkbox'], input[type='range'] { cursor: p
   flex: none;
   display: flex;
   flex-direction: column;
+  container: sources / inline-size;
   gap: 14px;
-  width: clamp(318px, 27vw, 370px);
+  width: var(--panel-size, clamp(318px, 27vw, 370px));
   padding: 20px;
   background: var(--bg);
   border-right: 1px solid var(--line);
@@ -201,6 +202,12 @@ button, select, summary, input[type='checkbox'], input[type='range'] { cursor: p
 .status[data-state='error']::before { background: var(--danger); }
 .meter { flex: none; width: 40px; height: 8px; background: var(--line); mask: repeating-linear-gradient(90deg, black 0 2px, transparent 2px 4px); }
 .status:not([data-state='live']) + .meter { display: none; }
+@container sources (max-width: 269px) {
+  .card-head { gap: 7px; }
+  .card-head .channel-icon { width: 30px; height: 30px; }
+  .channel-state { gap: 5px; }
+  .meter { width: 22px; }
+}
 .meter span { display: block; height: 100%; background: var(--track); transform: scaleX(0); transform-origin: left; transition: transform .1s linear; }
 
 .field { display: flex; position: relative; flex-direction: column; gap: 5px; }
@@ -279,6 +286,35 @@ input[type='range'] { width: 56%; }
 .settings > label { margin-bottom: 14px; }
 .hint { display: flex; gap: 8px; padding: 2px 4px; color: var(--faint); font-size: 12px; line-height: 1.55; }
 .hint .icon { width: 16px; }
+
+/* The drag targets straddle the existing borders without taking layout space. */
+.splitter {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  user-select: none;
+  outline-offset: -2px;
+}
+.splitter[aria-orientation="vertical"] { width: 12px; margin-inline: -2px -10px; cursor: col-resize; }
+.splitter[aria-orientation="horizontal"] { height: 12px; margin-block: -6px; cursor: row-resize; }
+.splitter::before {
+  content: '';
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--faint) 45%, var(--surface));
+  transition: background-color .15s;
+}
+.splitter[aria-orientation="vertical"]::before { width: 4px; height: 38px; margin-right: 8px; }
+.splitter[aria-orientation="horizontal"]::before { width: 42px; height: 4px; }
+.splitter:is(:hover, :focus-visible, .dragging)::before { background: var(--blue); }
+.sidebar[hidden] + .splitter, .splitter:has(+ [hidden]) { display: none; }
+body:has(.splitter.dragging) { user-select: none; }
+@media (pointer: coarse) {
+  .splitter[aria-orientation="vertical"] { width: 22px; margin-inline: -7px -15px; }
+  .splitter[aria-orientation="horizontal"] { height: 22px; margin-block: -11px; }
+}
 
 /* Transcript */
 .pane { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; container-type: inline-size; }
@@ -377,6 +413,23 @@ input[type='range'] { width: 56%; }
 .answer.failed { color: var(--danger); }
 .auto-label { margin-top: 10px; font-size: 12px; }
 
+/* Use the extra room for long answers. Short panels can still scroll as a whole. */
+#assistant.is-sized { height: var(--panel-size); max-height: none; container: copilot / size; }
+#assistant.is-sized .answer { max-height: none; }
+body:not(.pip) .assistant.is-sized .assistant-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.assistant.is-sized .assistant-inner > :not(.assistant-result) { flex: none; }
+body:not(.pip) .assistant.is-sized .assistant-result {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 144px;
+}
+body:not(.pip) .assistant.is-sized .answer { flex: 1; min-height: 50px; scrollbar-width: thin; }
+
 /* Floating captions */
 body.pip { background: #0e121b; color: #fafbff; overflow: hidden; color-scheme: dark; }
 .pip-feed {
@@ -431,6 +484,9 @@ body.pip { background: #0e121b; color: #fafbff; overflow: hidden; color-scheme: 
 .pip .assistant-inner { gap: 6px; }
 .pip .assistant-head { position: sticky; top: -7px; padding-block: 4px; background: var(--bg); z-index: 1; }
 .pip .assistant-close { height: 28px; }
+@container copilot (max-height: 108px) {
+  .pip .assistant-head { position: static; }
+}
 .pip .assistant-scope { display: none; }
 .pip-actions {
   width: 90px;
@@ -469,7 +525,7 @@ body.pip { background: #0e121b; color: #fafbff; overflow: hidden; color-scheme: 
 }
 
 @media (max-width: 840px) {
-  .brand-model, #panel { display: none; }
+  .brand-model, #panel, .sidebar + .splitter { display: none; }
   .topbar { padding: 12px 16px; }
   .sources {
     display: flex;

@@ -59,6 +59,7 @@ With "Play translation" on, the translated speech must not be translated again, 
 ## Reading during a call
 
 - Hide the sidebar with the button next to **Transcript**. In a narrow window, select the language bar to open the audio controls.
+- Drag the right edge of the sidebar or the top edge of Copilot to resize it. You can also focus a divider and use the arrow keys. Double-click or press Enter to restore automatic sizing. The browser remembers each size separately, including Copilot in floating captions.
 - Toggle **Original** to show or hide the source text. Hover over a line to copy just its translation.
 - Open **Captions** to keep translations above a call or video. Move the pointer over the floating window to reveal **A−** and **A+**. They adjust the text size in both windows.
 - Scroll up in either window to read earlier lines. Select **Back to live** to resume following new speech in that window.

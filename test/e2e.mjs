@@ -36,6 +36,44 @@ try {
   await page.locator('#banner[data-tone="info"]').waitFor();
   step('demo banner shown');
 
+  const sidebarGrip = page.getByRole('separator', { name: 'Resize sidebar' });
+  const copilotGrip = page.getByRole('separator', { name: 'Resize Copilot' });
+  const width = () => page.locator('#sidebar').evaluate((el) => el.offsetWidth);
+  const height = (view) => view.locator('#assistant').evaluate((el) => el.offsetHeight);
+  async function drag(view, grip, dx, dy) {
+    const { x, y, width, height } = await grip.boundingBox();
+    await view.mouse.move(x + width / 2, y + height / 2);
+    await view.mouse.down();
+    await view.mouse.move(x + width / 2 + dx, y + height / 2 + dy, { steps: 4 });
+    await view.mouse.up();
+  }
+  const initialWidth = await width();
+  await drag(page, sidebarGrip, 120, 0);
+  assert.equal(await width(), initialWidth + 120);
+  await sidebarGrip.press('ArrowLeft');
+  assert.equal(await width(), initialWidth + 110);
+  assert.ok(await copilotGrip.isHidden());
+  await page.click('#copilot');
+  const initialHeight = await height(page);
+  await drag(page, copilotGrip, 0, -135);
+  assert.equal(await height(page), initialHeight + 135);
+  await page.reload();
+  await page.click('#copilot');
+  assert.equal(await width(), initialWidth + 110);
+  assert.equal(await height(page), initialHeight + 135);
+  await page.setViewportSize({ width: 850, height: 480 });
+  await page.waitForFunction(() => document.querySelector('#sidebar').offsetWidth <= 430 &&
+    document.querySelector('.reader').offsetHeight >= 120);
+  await page.setViewportSize(VIEWPORT);
+  await page.waitForFunction((w) => document.querySelector('#sidebar').offsetWidth === w, initialWidth + 110);
+  assert.equal(await height(page), initialHeight + 135, 'a smaller window preserves the preferred sizes');
+  await sidebarGrip.dblclick();
+  await copilotGrip.press('Enter');
+  assert.equal(await width(), initialWidth);
+  assert.equal(await height(page), initialHeight);
+  await page.click('#copilot');
+  step('resizing, saving, constraining and resetting panel sizes');
+
   await page.click('#start');
   for (const key of ['others', 'me']) {
     await page.locator(`#card-${key} [data-role="status"][data-state="live"]`).waitFor({ timeout: 10_000 });
@@ -194,6 +232,16 @@ try {
   await history.click('[data-action="alternative"]');
   await history.waitForFunction(() => document.querySelector('.answer').textContent.includes('pomeriggio'));
   assert.ok(requests.at(-1).detail.includes('giovedì'));
+  const floatingGrip = history.getByRole('separator', { name: 'Resize Copilot' });
+  await floatingGrip.press('Home');
+  const small = await height(history);
+  await floatingGrip.press('ArrowUp');
+  assert.equal(await height(history), small + 10);
+  await history.click('.assistant-close');
+  assert.ok(await floatingGrip.isHidden());
+  await history.click('.pip-copilot');
+  assert.equal(await height(history), small + 10);
+  assert.ok(await page.locator('#assistant').evaluate((el) => !el.classList.contains('is-sized')));
   await history.click('.assistant-close');
   await history.waitForFunction(atEnd, await captions.elementHandle());
   await history.close();
@@ -205,6 +253,7 @@ try {
   await page.setViewportSize({ width: 320, height: 600 });
   await page.click('#sources');
   assert.ok(await page.isVisible('#sidebar'));
+  assert.ok(await sidebarGrip.isHidden(), 'the narrow overlay has no width control');
   await page.keyboard.press('Escape');
   assert.ok(await page.isHidden('#sidebar'));
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

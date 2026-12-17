@@ -1,7 +1,8 @@
 import { AudioSource, PcmPlayer, listInputDevices } from './audio.js';
-import { createCopilot } from './copilot.js';
+import { createCopilot } from './copilot.js?v=2';
 import { FREQUENT, LANGUAGES, languageName, matchLanguage } from './languages.js';
 import { LiveSession } from './live-session.js';
+import { attachSplitter } from './resize.js';
 import { Transcript } from './transcript.js';
 
 // Paid tier, 25 audio tokens per second: $3.50 / 1M input, $21 / 1M output.
@@ -223,7 +224,7 @@ async function togglePip() {
   doc.title = 'Captions';
   const link = doc.createElement('link');
   link.rel = 'stylesheet';
-  link.href = new URL('style.css', location.href).href;
+  link.href = $('link[rel="stylesheet"]').href;
   doc.documentElement.lang = 'en';
   doc.body.className = 'pip';
   const list = Object.assign(doc.createElement('div'), { className: 'pip-feed' });
@@ -256,6 +257,7 @@ async function togglePip() {
   tools.insertBefore(toggle, tools.lastChild);
   doc.body.append(reader, panel);
   const unmount = copilot.mount(panel, toggle);
+  const disconnectSplitter = attachSplitter(panel, 'pipHeight', { pip: true });
   const scroll = followLatest(list, jump);
   pipScroll = scroll;
   link.addEventListener('load', () => {
@@ -265,6 +267,7 @@ async function togglePip() {
   doc.head.append(link);
   applyFontSize();
   pip.addEventListener('pagehide', () => {
+    disconnectSplitter();
     unmount();
     scroll.disconnect();
     pipScroll = null;
@@ -684,6 +687,8 @@ function bindControls() {
   $('#pip').addEventListener('click', togglePip);
   $('#dismiss').addEventListener('click', () => { $('#banner').hidden = true; });
   showSources(!narrow.matches);
+  attachSplitter($('#sidebar'), 'sidebarWidth', { sidebar: true });
+  attachSplitter($('#assistant'), 'copilotHeight');
   narrow.addEventListener('change', () => showSources(!narrow.matches));
   for (const control of [$('#panel'), $('#sources')]) {
     control.addEventListener('click', () => showSources($('#sidebar').hidden));

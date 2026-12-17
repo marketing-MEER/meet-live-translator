@@ -87,7 +87,8 @@ export function createCopilot({ transcript, settings, isLive, isDemo, download }
       find('.result-head strong').textContent = [TITLES[action], languageName(language), truncated ? 'Partial context' : ''].filter(Boolean).join(' · ');
       const answer = find('.answer');
       const value = pending ? 'Thinking…' : error || text;
-      if (answer.textContent !== value) {
+      const changed = answer.textContent !== value;
+      if (changed) {
         answer.textContent = value;
         answer.scrollTop = 0;
         panel.scrollTop = 0;
@@ -99,6 +100,13 @@ export function createCopilot({ transcript, settings, isLive, isDemo, download }
       find('.cancel-answer').hidden = !pending;
       find('.auto-label').hidden = !isLive() || action !== 'summary' || !text;
       find('.auto-summary').checked = Boolean(timer);
+      // A compact panel may only fit the controls. Reveal the start of each new answer.
+      if (changed && panel.classList.contains('is-sized')) {
+        const bounds = panel.getBoundingClientRect();
+        if (answer.getBoundingClientRect().top + 36 > bounds.bottom) {
+          panel.scrollTop = find('.assistant-result').getBoundingClientRect().top - bounds.top - 6;
+        }
+      }
     }
   }
 
