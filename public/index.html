@@ -22,6 +22,7 @@
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
     <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M10 4v16"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M10 3c.9 6.3 2.5 8 8 9-5.5 1-7.1 2.7-8 9-.9-6.3-2.5-8-8-9 5.5-1 7.1-2.7 8-9ZM19 2v6m-3-3h6"/></symbol>
     <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></symbol>
@@ -129,6 +130,7 @@
         <h1>Transcript</h1>
         <div class="toolbar">
           <label class="check original" title="Show the original text"><input type="checkbox" id="show-original">Original</label>
+          <button class="btn" id="copilot" type="button" aria-label="Copilot" aria-expanded="false" aria-controls="assistant" title="Copilot"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg><span>Copilot</span></button>
           <button class="btn" id="pip" type="button" aria-label="Floating captions" aria-pressed="false" title="Floating captions"><svg class="icon" aria-hidden="true"><use href="#i-pip"/></svg><span>Captions</span></button>
           <span class="divider"></span>
           <button class="btn btn-icon" id="copy" type="button" title="Copy" aria-label="Copy the transcript"><svg class="icon"><use href="#i-copy"/></svg></button>
@@ -136,29 +138,65 @@
           <button class="btn btn-icon" id="clear" type="button" title="Clear" aria-label="Clear the transcript"><svg class="icon"><use href="#i-trash"/></svg></button>
         </div>
       </header>
-      <div class="feed" id="feed" role="log" aria-label="Translated transcript">
-        <div class="empty" id="empty">
-          <svg class="wave" viewBox="0 0 288 84" fill="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="fade">
-                <stop stop-color="#83abff" stop-opacity=".2"/>
-                <stop offset=".35" stop-color="#508aff"/>
-                <stop offset=".58" stop-color="#376df3"/>
-                <stop offset="1" stop-color="#8f99ff" stop-opacity=".2"/>
-              </linearGradient>
-            </defs>
-            <path stroke="url(#fade)" stroke-width="4" stroke-linecap="round"
-              d="M4 41v2 M12 41v2 M20 40v4 M28 41v2 M36 39v6 M44 37v10 M52 40v4 M60 34v16 M68 29v26 M76 35v14 M84 38v8 M92 31v22 M100 20v44 M108 26v32 M116 35v14 M124 23v38 M132 10v64 M140 4v76 M148 18v48 M156 30v24 M164 35v14 M172 24v36 M180 15v54 M188 26v32 M196 33v18 M204 38v8 M212 34v16 M220 29v26 M228 36v12 M236 39v6 M244 37v10 M252 40v4 M260 41v2 M268 40v4 M276 41v2 M284 41v2"/>
-          </svg>
-          <h2 id="empty-title">Ready to translate</h2>
-          <p id="empty-copy"></p>
+      <div class="reader">
+        <div class="feed" id="feed" role="log" aria-label="Translated transcript">
+          <div class="empty" id="empty">
+            <svg class="wave" viewBox="0 0 288 84" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="fade">
+                  <stop stop-color="#83abff" stop-opacity=".2"/>
+                  <stop offset=".35" stop-color="#508aff"/>
+                  <stop offset=".58" stop-color="#376df3"/>
+                  <stop offset="1" stop-color="#8f99ff" stop-opacity=".2"/>
+                </linearGradient>
+              </defs>
+              <path stroke="url(#fade)" stroke-width="4" stroke-linecap="round"
+                d="M4 41v2 M12 41v2 M20 40v4 M28 41v2 M36 39v6 M44 37v10 M52 40v4 M60 34v16 M68 29v26 M76 35v14 M84 38v8 M92 31v22 M100 20v44 M108 26v32 M116 35v14 M124 23v38 M132 10v64 M140 4v76 M148 18v48 M156 30v24 M164 35v14 M172 24v36 M180 15v54 M188 26v32 M196 33v18 M204 38v8 M212 34v16 M220 29v26 M228 36v12 M236 39v6 M244 37v10 M252 40v4 M260 41v2 M268 40v4 M276 41v2 M284 41v2"/>
+            </svg>
+            <h2 id="empty-title">Ready to translate</h2>
+            <p id="empty-copy"></p>
+          </div>
         </div>
+        <button class="jump" id="jump" type="button" hidden>Back to live</button>
       </div>
-      <button class="jump" id="jump" type="button" hidden>Back to live</button>
+      <section id="assistant" class="assistant" aria-label="Copilot" hidden></section>
     </section>
   </main>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <template id="tpl-assistant">
+    <div class="assistant-inner">
+      <header class="assistant-head">
+        <h2>Copilot</h2>
+        <span class="assistant-scope"></span>
+        <button class="btn btn-icon assistant-close" title="Close Copilot" aria-label="Close Copilot" type="button">×</button>
+      </header>
+      <div class="assistant-actions" role="group" aria-label="Quick actions">
+        <button class="btn" type="button" data-action="reply">Suggest reply</button>
+        <button class="btn" type="button" data-action="catchup" title="Recap the last two minutes">Catch up</button>
+        <button class="btn" type="button" data-action="summary">Summary</button>
+        <button class="btn" type="button" data-action="actions">Action items</button>
+        <button class="btn" type="button" data-action="notes">Meeting notes</button>
+      </div>
+      <div class="assistant-result" hidden>
+        <div class="result-head">
+          <strong></strong>
+          <button type="button" class="small-action" data-action="alternative">Alternative</button>
+          <button type="button" class="small-action save-notes">Save .md</button>
+          <button type="button" class="small-action copy-answer">Copy</button>
+          <button type="button" class="small-action cancel-answer">Cancel</button>
+        </div>
+        <div class="answer" tabindex="0" role="status" dir="auto"></div>
+        <label class="check auto-label"><input type="checkbox" class="auto-summary">Refresh every 2 min while live</label>
+      </div>
+      <form class="assistant-form">
+        <input type="text" class="question" autocomplete="off" maxlength="1000" placeholder="Ask about this conversation…" aria-label="Ask about this conversation" required>
+        <button class="btn" type="submit" title="Ask Copilot" aria-label="Ask Copilot">↑</button>
+      </form>
+      <p class="assistant-hint"></p>
+    </div>
+  </template>
 
   <template id="tpl-segment">
     <article class="seg">
@@ -166,6 +204,7 @@
       <header class="seg-head">
         <span class="seg-who"></span>
         <span class="seg-langs"></span>
+        <button class="btn btn-icon explain-line" type="button" title="Send this line or selected text to Gemini for an explanation" aria-label="Explain this line with Copilot"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg></button>
         <button class="btn btn-icon copy-line" type="button" title="Copy translation" aria-label="Copy translation"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
         <time class="seg-time"></time>
       </header>

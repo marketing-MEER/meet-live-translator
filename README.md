@@ -20,6 +20,7 @@ Features:
 - Floating captions (Document Picture-in-Picture) that stay on top of other apps.
 - Glossary and context for names and terms.
 - Markdown export (`transcript-<date>.md`) and copy to clipboard.
+- Optional text Copilot for reply drafts, summaries, explanations, questions and meeting notes.
 - A live cost estimate.
 - The transcript is kept in the browser between sessions.
 - Long meetings: Gemini connections last about 10 minutes, so the app opens a new one before that and switches at the next pause in speech.
@@ -62,13 +63,24 @@ With "Play translation" on, the translated speech must not be translated again, 
 - Open **Captions** to keep translations above a call or video. Move the pointer over the floating window to reveal **A−** and **A+**. They adjust the text size in both windows.
 - Scroll up in either window to read earlier lines. Select **Back to live** to resume following new speech in that window.
 
+## Text Copilot
+
+Open **Copilot** in the transcript toolbar or the floating captions. Opening it makes no API call. Choose an action or ask a question to send text to Gemini 3.1 Flash-Lite. The two windows share the latest answer. Copilot never speaks, posts to the call or modifies the transcript.
+
+- **Suggest reply** drafts a short answer in the **You** target language. **Alternative** requests another draft. Other actions use the **Meeting** target language.
+- **Catch up** covers the last two minutes of transcript time. **Summary** covers the session so far. While live, you can opt into a refresh every two minutes when the text changes. Refresh stops when the call ends, both panels close, another action runs or a request fails.
+- **Action items** extracts follow-ups. **Meeting notes** produces a separate Markdown download. Review names, dates and commitments before sharing.
+- Ask a question in the text box or hover over a transcript line and click the sparkle to explain it. Select a phrase within one line first to explain just those words.
+
+Copilot uses the latest session, including after reload. Starting a new call or clearing the transcript resets the answer and cancels pending requests. Older lines saved before session tracking was added can be explained individually. For replies and catch-up, Copilot uses up to 12,000 characters of recent speech. For questions, summaries, action items and notes it uses up to 96,000. The panel flags partial context. Explanations use only the selected text or line, up to 2,000 characters.
+
 ## Demo mode
 
 ```sh
 yarn mock
 ```
 
-Runs a simulated Gemini with scripted sentences. No key is needed and nothing is sent to Google.
+Runs a simulated Gemini with scripted sentences and sample Copilot answers. No key is needed and nothing is sent to Google.
 
 ## Cost
 
@@ -79,10 +91,13 @@ Google's paid-tier prices at the time of writing: $0.00525 per minute of audio s
 
 A one-hour meeting with both channels costs about $2-2.5 (Meeting only: about $1.5-2), and at most about $4.4 with non-stop speech. The app shows a running estimate.
 
+Copilot adds a [text generation charge](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite) of $0.25 per million input tokens and $1.50 per million output tokens, including reasoning. Each summary refresh is a separate request. The running total includes estimates for completed responses with usage metadata. Hover over the total for the Copilot subtotal. Canceled or incomplete requests may still incur charges.
+
 ## Privacy and security
 
 - The API key stays on the local server. The browser only receives single-use ephemeral tokens.
-- Audio streams directly from the browser to Google. Nothing is recorded; only the transcript text is kept, in the browser's localStorage.
+- Audio streams directly from the browser to Google. The app keeps the transcript in the browser's localStorage and does not record audio.
+- On a Copilot request the server forwards transcript text and, where applicable, the question or previous draft to Gemini. It does not save that text or the response. The browser keeps Copilot answers in memory only. Demo mode makes no Google requests.
 - By default the server listens on 127.0.0.1. Binding to a non-loopback `HOST` requires `APP_PASSWORD` (Basic Auth) or `EDGE_SECRET` (see [Deploying](#deploying)), or the server refuses to start (demo mode excepted: it uses no key).
 
 ## Configuration
@@ -125,6 +140,8 @@ Capture (`getDisplayMedia` or `getUserMedia`) -> AudioWorklet producing 16 kHz P
 | File | Responsibility |
 |---|---|
 | `server.js` | Static server, `/api/config`, `/api/token` (mints ephemeral tokens), security headers, optional Basic Auth. |
+| `copilot.js` | Server-side validation and text generation for `POST /api/copilot` (same origin, 12 requests per minute per server). |
+| `public/copilot.js` | Transcript context, requests and the shared main and PiP controls. |
 | `mock/gemini-mock.js` | Fake Gemini Live endpoint for demo mode and tests. |
 | `public/app.js` | UI controller: settings, channels, DOM rendering, captions, export, cost. |
 | `public/audio.js`, `public/pcm-worklet.js` | Audio capture, resampling to 16 kHz PCM, translated audio playback. |

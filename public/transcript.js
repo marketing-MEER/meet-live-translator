@@ -24,9 +24,9 @@ export class Transcript {
    * @param {number} connId   Live connection the chunk came from
    * @param {'input'|'interim'|'output'} kind
    * @param {string} text
-   * @param {{ lang?: string, target?: string }} [meta]
+   * @param {{ lang?: string, target?: string, runId?: number }} [meta]
    */
-  add(speaker, connId, kind, text, { lang = '', target = '' } = {}) {
+  add(speaker, connId, kind, text, { lang = '', target = '', runId = 0 } = {}) {
     if (!text) return null;
     const key = `${speaker}:${connId}`;
     const now = this.now();
@@ -39,6 +39,7 @@ export class Transcript {
       seg = {
         id: `${now.toString(36)}-${++this.seq}`,
         speaker,
+        runId,
         startedAt: now,
         updatedAt: now,
         original: '',

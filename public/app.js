@@ -1,4 +1,5 @@
 import { AudioSource, PcmPlayer, listInputDevices } from './audio.js';
+import { createCopilot } from './copilot.js';
 import { FREQUENT, LANGUAGES, languageName, matchLanguage } from './languages.js';
 import { LiveSession } from './live-session.js';
 import { Transcript } from './transcript.js';
@@ -61,11 +62,20 @@ const feed = $('#feed');
 const feedScroll = followLatest(feed, $('#jump'));
 const segmentElements = new Map();
 const transcript = new Transcript({ onChange: renderSegment });
+const copilot = createCopilot({ transcript, settings, isLive: () => live, isDemo: () => server.mock, download: downloadMarkdown });
 let persistTimer = 0;
 
 function appendSegment(seg) {
   const el = $('#tpl-segment').content.firstElementChild.cloneNode(true);
   el.dataset.speaker = seg.speaker;
+  const explain = $('.explain-line', el);
+  // Keep the text selection when the user clicks the line action.
+  explain.addEventListener('mousedown', (event) => event.preventDefault());
+  explain.addEventListener('click', () => {
+    const selection = getSelection();
+    const selected = el.contains(selection.anchorNode) && el.contains(selection.focusNode) && selection.toString().trim();
+    copilot.explain(selected || seg.original.trim() || seg.translation.trim());
+  });
   $('.channel-icon use', el).setAttribute('href', seg.speaker === 'me' ? '#i-me' : '#i-others');
   $('.seg-who', el).textContent = LABELS[seg.speaker] ?? seg.speaker;
   const time = $('.seg-time', el);
@@ -103,6 +113,7 @@ function paintSegment(el, seg) {
   const translation = seg.translation.trim();
   const original = seg.original.trim();
   el.classList.toggle('is-live', !seg.final);
+  $('.explain-line', el).disabled = !translation && !original;
   $('.copy-line', el).disabled = !translation && !seg.final;
   $('.seg-langs', el).textContent = [seg.srcLang, seg.dstLang].filter(Boolean).join(' → ');
 
@@ -236,7 +247,15 @@ async function togglePip() {
     });
     tools.append(button);
   }
-  doc.body.append(list, jump, tools);
+  const reader = Object.assign(doc.createElement('div'), { className: 'reader' });
+  reader.append(list, jump, tools);
+  const panel = Object.assign(doc.createElement('section'), { className: 'assistant', id: 'assistant', hidden: true });
+  const toggle = Object.assign(doc.createElement('button'), { type: 'button', textContent: 'Copilot', className: 'pip-copilot' });
+  toggle.setAttribute('aria-controls', 'assistant');
+  toggle.setAttribute('aria-expanded', 'false');
+  tools.insertBefore(toggle, tools.lastChild);
+  doc.body.append(reader, panel);
+  const unmount = copilot.mount(panel, toggle);
   const scroll = followLatest(list, jump);
   pipScroll = scroll;
   link.addEventListener('load', () => {
@@ -246,6 +265,7 @@ async function togglePip() {
   doc.head.append(link);
   applyFontSize();
   pip.addEventListener('pagehide', () => {
+    unmount();
     scroll.disconnect();
     pipScroll = null;
     pip = null;
@@ -327,6 +347,8 @@ function stopChannel(key, message = '') {
 
 function wireSession(key, session) {
   const ch = channels[key];
+  // Late chunks keep their original run even after a new call starts.
+  const runId = copilot.runId;
   const current = () => ch.session === session;
   session.addEventListener('status', ({ detail }) => {
     if (!current()) return;
@@ -339,7 +361,7 @@ function wireSession(key, session) {
   });
   // Late text from a stopped or rotated session still belongs to the transcript.
   session.addEventListener('transcript', ({ detail }) =>
-    transcript.add(key, detail.connId, detail.kind, detail.text, { lang: detail.lang, target: settings[key].target }),
+    transcript.add(key, detail.connId, detail.kind, detail.text, { lang: detail.lang, target: settings[key].target, runId }),
   );
   session.addEventListener('turn', ({ detail }) => transcript.end(key, detail.connId));
   session.addEventListener('closed', ({ detail }) => transcript.end(key, detail.connId));
@@ -403,6 +425,7 @@ async function startAll() {
   }
   if (narrow.matches) showSources(false);
   startedAt = Date.now();
+  copilot.reset(Math.max(startedAt, copilot.runId + 1));
   for (const ch of Object.values(channels)) ch.sentMs = ch.outBytes = 0;
   launching = true;
   syncLive();
@@ -420,6 +443,7 @@ function stopAll() {
 /** `live` is derived: true while any channel runs or starts. */
 function syncLive() {
   live = launching || Object.values(channels).some((ch) => isRunning(ch) || ch.starting);
+  copilot.render();
   if (live) stoppedAt = 0;
   else if (startedAt && !stoppedAt) stoppedAt = Date.now();
   const button = $('#start');
@@ -680,14 +704,12 @@ function bindControls() {
   });
   $('#export').addEventListener('click', () => {
     if (!transcript.segments.length) return toast('The transcript is empty.');
-    const stamp = new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
-    const url = URL.createObjectURL(new Blob([transcript.toMarkdown(LABELS)], { type: 'text/markdown' }));
-    Object.assign(document.createElement('a'), { href: url, download: `transcript-${stamp}.md` }).click();
-    URL.revokeObjectURL(url);
+    downloadMarkdown(transcript.toMarkdown(LABELS), 'transcript');
   });
   $('#clear').addEventListener('click', () => {
     if (!transcript.segments.length || !confirm('Clear the transcript?')) return;
     transcript.clear();
+    copilot.reset(copilot.runId);
     for (const el of segmentElements.values()) el.remove();
     segmentElements.clear();
     persistTranscript();
@@ -701,6 +723,13 @@ function bindControls() {
   addEventListener('beforeunload', (event) => {
     if (live) event.preventDefault();
   });
+}
+
+function downloadMarkdown(text, name) {
+  const stamp = new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+  Object.assign(document.createElement('a'), { href: url, download: `${name}-${stamp}.md` }).click();
+  URL.revokeObjectURL(url);
 }
 
 async function copyText(text, confirmation) {
@@ -743,15 +772,16 @@ function tick() {
     inputMin += ch.sentMs / 60_000;
     outputMin += ch.outBytes / OUTPUT_BYTES_PER_MIN;
   }
-  const cost = inputMin * PRICE_PER_MIN.input + outputMin * PRICE_PER_MIN.output;
+  const cost = inputMin * PRICE_PER_MIN.input + outputMin * PRICE_PER_MIN.output + copilot.cost;
   const el = $('#cost');
   el.textContent = `$${cost.toFixed(2)}`;
-  el.title = `Estimate at paid-tier rates: ${inputMin.toFixed(1)} min of audio sent, ${outputMin.toFixed(1)} min of translated audio received.`;
+  el.title = `Estimate at paid-tier rates: ${inputMin.toFixed(1)} min of audio sent, ${outputMin.toFixed(1)} min of translated audio received. Copilot: $${copilot.cost.toFixed(4)}.`;
 }
 
 async function init() {
   bindControls();
   transcript.load(JSON.parse(localStorage.getItem(TRANSCRIPT_KEY) || '[]'));
+  copilot.reset(transcript.segments.reduce((id, seg) => Number.isSafeInteger(seg.runId) ? Math.max(id, seg.runId) : id, 0));
   // Restore the history in one layout pass, without scrolling for every saved line.
   for (const seg of transcript.segments) paintSegment(appendSegment(seg), seg);
   $('#empty').hidden = segmentElements.size > 0;
@@ -769,6 +799,7 @@ async function init() {
   } catch {
     return banner('The local server is not responding. Start it with yarn start.');
   }
+  copilot.render();
   $('#model').textContent = server.model === 'gemini-4-live-translate' ? 'Gemini 4 Live Translate' : server.model;
   $('#model').title = server.model;
   if (server.mock) banner('Demo mode · Sample translations, no audio sent to Gemini.', 'info');

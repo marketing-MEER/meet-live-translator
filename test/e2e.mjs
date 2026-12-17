@@ -20,6 +20,10 @@ try {
   page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 
+  const requests = [];
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname === '/api/copilot') requests.push(req.postDataJSON());
+  });
   await openApp(page);
   const cdp = await context.newCDPSession(page);
   const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
@@ -125,11 +129,34 @@ try {
   await page.locator('#card-others [data-role="status"][data-state="live"]').waitFor({ timeout: 10_000 });
   step('source change and channel toggles while live');
 
+  await page.click('#copilot');
+  assert.equal(requests.length, 0, 'opening Copilot never sends transcript data');
+  await page.click('[data-action="summary"]');
+  // Capture just the opt-in timer without changing the live audio or rotation clocks.
+  await page.evaluate(() => {
+    const schedule = window.setInterval;
+    window.setInterval = (callback, ms, ...args) => {
+      if (ms === 120000) window.refreshSummary = callback;
+      return schedule(callback, ms, ...args);
+    };
+  });
+  await page.check('.auto-summary');
+  assert.equal(requests[0].language, 'en');
+  assert.match(requests[0].transcript, /Meeting: /);
+  assert.match(requests[0].transcript, /You: /);
+  // Wait for a new utterance, not just a translation or an interim text update.
+  const rowCount = await page.locator('.seg').count();
+  await page.locator('.seg').nth(rowCount).locator('.seg-original:not(:empty)').waitFor({ timeout: 10000 });
+  await page.evaluate(() => window.refreshSummary());
+  assert.equal(requests.length, 2, 'new speech refreshes a live summary');
+  step('live summary is opt-in');
+
   await page.click('#start');
   for (const key of ['others', 'me']) {
     await page.locator(`#card-${key} [data-role="status"][data-state="stopped"]`).waitFor();
   }
   assert.equal(await page.textContent('#start'), 'Start');
+  assert.ok(!(await page.isChecked('.auto-summary')), 'refresh stops with the call');
   step('stop');
 
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
@@ -159,6 +186,16 @@ try {
   assert.equal(await captions.evaluate((list) => list.scrollTop), 0);
   await history.click('.jump');
   assert.ok(await captions.evaluate(atEnd));
+  await history.click('.pip-copilot');
+  await history.selectOption('.pip-actions', 'reply');
+  await history.locator('.copy-answer').waitFor();
+  assert.equal(requests.at(-1).language, 'it', 'replies use the microphone target');
+  assert.match(await history.textContent('.answer'), /giovedì/);
+  await history.click('[data-action="alternative"]');
+  await history.waitForFunction(() => document.querySelector('.answer').textContent.includes('pomeriggio'));
+  assert.ok(requests.at(-1).detail.includes('giovedì'));
+  await history.click('.assistant-close');
+  await history.waitForFunction(atEnd, await captions.elementHandle());
   await history.close();
   await page.waitForSelector('#pip[aria-pressed="false"]');
   step('resizing and reading saved captions');
@@ -180,6 +217,41 @@ try {
   await page.click('#jump');
   assert.ok(await feed.evaluate(atEnd));
   step('narrow window, source controls and transcript navigation');
+
+  await page.click('#copilot');
+  assert.match(await page.textContent('.answer'), /pomeriggio/, 'the PiP answer is shared');
+  await page.fill('.question', 'When is the demo?');
+  await page.press('.question', 'Enter');
+  await page.locator('.copy-answer').waitFor();
+  assert.equal(requests.at(-1).detail, 'When is the demo?');
+  await page.click('[data-action="notes"]');
+  const [notes] = await Promise.all([page.waitForEvent('download'), page.click('.save-notes')]);
+  assert.match(notes.suggestedFilename(), /^meeting-notes-.*\.md$/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.click('.assistant-close');
+  const line = page.locator('.seg').first();
+  await line.hover();
+  const word = await line.locator('.seg-text').evaluate((el) => {
+    const range = document.createRange();
+    range.setStart(el.firstChild, 0);
+    range.setEnd(el.firstChild, 3);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    return range.toString();
+  });
+  await line.locator('.explain-line').click();
+  await page.locator('.copy-answer').waitFor();
+  assert.equal(requests.at(-1).action, 'explain');
+  assert.equal(requests.at(-1).transcript, word, 'only the selection is sent for explanation');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.click('#clear');
+  assert.ok(await page.isHidden('.assistant-result'));
+  assert.equal(await page.inputValue('.question'), '');
+  const count = requests.length;
+  await page.click('[data-action="summary"]');
+  await page.locator('.answer.failed').waitFor();
+  assert.equal(requests.length, count, 'clearing prevents sending old context');
+  step('Copilot questions, notes, selected text and clearing');
 
   assert.deepEqual(problems, [], 'no console errors');
   console.log('e2e ok');
