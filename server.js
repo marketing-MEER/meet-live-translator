@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import http from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { handleCopilot, HttpError } from './copilot.js';
 
 // ENV_FILE points at another env file, such as a secret mounted as a file; it must exist. .env is optional.
 if (process.env.ENV_FILE) {
@@ -57,22 +58,19 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
 };
 
-class HttpError extends Error {
-  constructor(status, message, fatal = false) {
-    super(message);
-    this.status = status;
-    this.fatal = fatal;
-  }
+function perMinute(limit) {
+  const times = [];
+  return () => {
+    const now = Date.now();
+    while (times.length && now - times[0] > 60_000) times.shift();
+    if (times.length >= limit) return false;
+    times.push(now);
+    return true;
+  };
 }
 
-const tokenTimes = [];
-function takeTokenSlot() {
-  const now = Date.now();
-  while (tokenTimes.length && now - tokenTimes[0] > 60_000) tokenTimes.shift();
-  if (tokenTimes.length >= MAX_TOKENS_PER_MINUTE) return false;
-  tokenTimes.push(now);
-  return true;
-}
+const takeTokenSlot = perMinute(MAX_TOKENS_PER_MINUTE);
+const takeCopilotSlot = perMinute(12);
 
 /** @returns {Promise<string>} WebSocket URL carrying a fresh single-use token */
 async function createSessionUrl() {
@@ -131,7 +129,7 @@ function isAllowedHost(req) {
 
 function isSameOrigin(req) {
   const origin = req.headers.origin;
-  return !origin || new URL(origin).host === req.headers.host;
+  return !origin || (URL.canParse(origin) && new URL(origin).host === req.headers.host);
 }
 
 function sendJson(res, status, body) {
@@ -162,9 +160,13 @@ async function handle(req, res) {
   if (pathname === '/api/config') {
     return sendJson(res, 200, { model: MODEL, mock: MOCK, hasKey: MOCK || Boolean(API_KEY) });
   }
-  if (pathname === '/api/token') {
+  if (pathname === '/api/token' || pathname === '/api/copilot') {
     if (req.method !== 'POST') throw new HttpError(405, 'Use POST');
     if (!isSameOrigin(req)) throw new HttpError(403, 'Origin not allowed');
+    if (pathname === '/api/copilot') {
+      const result = await handleCopilot(req, res, { apiKey: API_KEY, mock: MOCK, takeSlot: takeCopilotSlot });
+      return sendJson(res, 200, result);
+    }
     if (!takeTokenSlot()) throw new HttpError(429, 'Too many token requests, try again shortly');
     if (MOCK) return sendJson(res, 200, { url: `ws://${req.headers.host}/mock-live?access_token=mock-${Date.now()}` });
     if (!API_KEY) throw new HttpError(500, 'GEMINI_API_KEY is not set (.env file or environment)', true);
