@@ -8,11 +8,20 @@
   <meta name="theme-color" content="#16191e">
   <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
+    <symbol id="i-others" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v1M16 5a3.5 3.5 0 0 1 0 6.5m2 3a5 5 0 0 1 3.5 4.8v.7"/></symbol>
+    <symbol id="i-me" viewBox="0 0 24 24"><rect x="8.5" y="2.5" width="7" height="13" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3.5"/></symbol>
+    <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M3 16v-4a9 9 0 0 1 18 0v4"/><rect x="3" y="12" width="5" height="9" rx="2"/><rect x="16" y="12" width="5" height="9" rx="2"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M10 4v16"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></symbol>
@@ -21,63 +30,72 @@
 
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
+      <img class="brand-mark" src="favicon.svg" width="34" height="34" alt="">
       <span class="brand-name">Live Translate</span>
       <span class="brand-model" id="model"></span>
     </div>
     <div class="topbar-right">
-      <span class="stat" id="elapsed" title="Session duration">0:00</span>
+      <span class="stat timer" title="Session duration"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span id="elapsed">0:00</span></span>
       <span class="stat" id="cost" title="Estimated cost">$0.00</span>
       <button class="btn btn-primary" id="start" type="button">Start</button>
     </div>
   </header>
 
-  <p class="banner" id="banner" role="alert" hidden></p>
+  <div class="banner" id="banner" role="alert" hidden>
+    <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span id="banner-text"></span>
+    <button class="btn btn-icon" type="button" aria-label="Dismiss message" id="dismiss">×</button>
+  </div>
+
+  <button class="sources" id="sources" type="button" aria-controls="sidebar" aria-expanded="false" title="Audio sources and settings">
+    <span data-channel="others"><svg class="icon" aria-hidden="true"><use href="#i-others"/></svg><span id="summary-others"></span></span>
+    <span data-channel="me"><svg class="icon" aria-hidden="true"><use href="#i-me"/></svg><span id="summary-me"></span></span>
+    <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
+  </button>
 
   <main class="layout">
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar" aria-label="Audio sources and settings">
       <section class="card" id="card-others" data-channel="others">
         <header class="card-head">
-          <div>
-            <h2><span class="swatch" aria-hidden="true"></span>Meeting</h2>
-            <p class="card-sub">The other participants' voices</p>
+          <span class="channel-icon"><svg class="icon" aria-hidden="true"><use href="#i-others"/></svg></span>
+          <div class="channel-title">
+            <h2>Meeting</h2>
+            <div class="channel-state">
+              <span class="status" data-role="status" data-state="stopped" role="status"><span class="status-text">Off</span></span>
+              <span class="meter" aria-hidden="true"><span data-role="level"></span></span>
+            </div>
           </div>
           <label class="switch" title="Include this source">
             <input type="checkbox" data-field="enabled" aria-label="Translate the meeting">
             <span aria-hidden="true"></span>
           </label>
         </header>
-        <label class="field"><span>Source</span><select data-field="source"><option value="display">Shared tab or screen</option></select></label>
-        <label class="field"><span>Translate to</span><select data-field="target"></select></label>
-        <footer class="card-foot">
-          <span class="status" data-role="status" data-state="stopped">Off</span>
-          <span class="meter" aria-hidden="true"><span data-role="level"></span></span>
-        </footer>
-        <label class="check"><input type="checkbox" data-field="listen"> Play the translation</label>
+        <label class="field"><span>Source</span><select data-field="source"><option value="display">Shared tab or screen</option></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></label>
+        <label class="field"><span>Translate to</span><select data-field="target"></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></label>
+        <label class="check playback"><svg class="icon" aria-hidden="true"><use href="#i-headphones"/></svg>Play translation<input type="checkbox" data-field="listen" aria-label="Play meeting translation"></label>
       </section>
 
       <section class="card" id="card-me" data-channel="me">
         <header class="card-head">
-          <div>
-            <h2><span class="swatch" aria-hidden="true"></span>You</h2>
-            <p class="card-sub">Your voice from the microphone</p>
+          <span class="channel-icon"><svg class="icon" aria-hidden="true"><use href="#i-me"/></svg></span>
+          <div class="channel-title">
+            <h2>You</h2>
+            <div class="channel-state">
+              <span class="status" data-role="status" data-state="stopped" role="status"><span class="status-text">Off</span></span>
+              <span class="meter" aria-hidden="true"><span data-role="level"></span></span>
+            </div>
           </div>
           <label class="switch" title="Include this source">
             <input type="checkbox" data-field="enabled" aria-label="Translate the microphone">
             <span aria-hidden="true"></span>
           </label>
         </header>
-        <label class="field"><span>Microphone</span><select data-field="source"><option value="default">Default microphone</option></select></label>
-        <label class="field"><span>Translate to</span><select data-field="target"></select></label>
-        <footer class="card-foot">
-          <span class="status" data-role="status" data-state="stopped">Off</span>
-          <span class="meter" aria-hidden="true"><span data-role="level"></span></span>
-        </footer>
-        <label class="check"><input type="checkbox" data-field="listen"> Play the translation</label>
+        <label class="field"><span>Microphone</span><select data-field="source"><option value="default">Default microphone</option></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></label>
+        <label class="field"><span>Translate to</span><select data-field="target"></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></label>
+        <label class="check playback"><svg class="icon" aria-hidden="true"><use href="#i-headphones"/></svg>Play translation<input type="checkbox" data-field="listen" aria-label="Play microphone translation"></label>
       </section>
 
       <details class="card settings">
-        <summary>Settings</summary>
+        <summary><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>Settings<svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
         <label class="field">
           <span>Context and glossary</span>
           <textarea id="context" rows="4" placeholder="Product meeting with the Berlin team. Names: Giulia, Jens. Keep in English: churn, roadmap."></textarea>
@@ -93,38 +111,48 @@
             <option value="Charon">Charon</option>
             <option value="Fenrir">Fenrir</option>
             <option value="">Match the speaker's voice</option>
-          </select>
+          </select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
         </label>
         <label class="check"><input type="checkbox" id="echo"> Also repeat speech already in the target language</label>
-        <label class="check"><input type="checkbox" id="show-original"> Show the original text</label>
         <label class="field field-row">
           <span>Text size</span>
           <input type="range" id="font-size" min="14" max="30" step="1">
         </label>
       </details>
 
-      <p class="hint">
-        For Zoom or Teams desktop, share the <em>entire screen</em> with system audio.
-        Wear headphones, otherwise your microphone also picks up the meeting.
-      </p>
+      <p class="hint"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>For desktop calls, share the entire screen with system audio. Use headphones to prevent echo.</span></p>
     </aside>
 
     <section class="pane">
       <header class="pane-head">
+        <button class="btn btn-icon" id="panel" type="button" aria-controls="sidebar" aria-expanded="true" aria-label="Toggle sidebar" title="Toggle sidebar"><svg class="icon" aria-hidden="true"><use href="#i-panel"/></svg></button>
         <h1>Transcript</h1>
         <div class="toolbar">
-          <button class="btn btn-ghost" id="pip" type="button"><svg class="icon"><use href="#i-pip"/></svg>Captions</button>
+          <label class="check original" title="Show the original text"><input type="checkbox" id="show-original">Original</label>
+          <button class="btn" id="pip" type="button" aria-label="Floating captions" aria-pressed="false" title="Floating captions"><svg class="icon" aria-hidden="true"><use href="#i-pip"/></svg><span>Captions</span></button>
+          <span class="divider"></span>
           <button class="btn btn-icon" id="copy" type="button" title="Copy" aria-label="Copy the transcript"><svg class="icon"><use href="#i-copy"/></svg></button>
           <button class="btn btn-icon" id="export" type="button" title="Download .md" aria-label="Download the transcript"><svg class="icon"><use href="#i-download"/></svg></button>
           <button class="btn btn-icon" id="clear" type="button" title="Clear" aria-label="Clear the transcript"><svg class="icon"><use href="#i-trash"/></svg></button>
         </div>
       </header>
       <div class="feed" id="feed" role="log" aria-label="Translated transcript">
-        <ol class="empty" id="empty">
-          <li>Choose the target language for the meeting and for your own voice.</li>
-          <li>Press <strong>Start</strong> and share the meeting tab with its audio.</li>
-          <li>Translated sentences appear here, with the original below.</li>
-        </ol>
+        <div class="empty" id="empty">
+          <svg class="wave" viewBox="0 0 288 84" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="fade">
+                <stop stop-color="#83abff" stop-opacity=".2"/>
+                <stop offset=".35" stop-color="#508aff"/>
+                <stop offset=".58" stop-color="#376df3"/>
+                <stop offset="1" stop-color="#8f99ff" stop-opacity=".2"/>
+              </linearGradient>
+            </defs>
+            <path stroke="url(#fade)" stroke-width="4" stroke-linecap="round"
+              d="M4 41v2 M12 41v2 M20 40v4 M28 41v2 M36 39v6 M44 37v10 M52 40v4 M60 34v16 M68 29v26 M76 35v14 M84 38v8 M92 31v22 M100 20v44 M108 26v32 M116 35v14 M124 23v38 M132 10v64 M140 4v76 M148 18v48 M156 30v24 M164 35v14 M172 24v36 M180 15v54 M188 26v32 M196 33v18 M204 38v8 M212 34v16 M220 29v26 M228 36v12 M236 39v6 M244 37v10 M252 40v4 M260 41v2 M268 40v4 M276 41v2 M284 41v2"/>
+          </svg>
+          <h2 id="empty-title">Ready to translate</h2>
+          <p id="empty-copy"></p>
+        </div>
       </div>
       <button class="jump" id="jump" type="button" hidden>Back to live</button>
     </section>
@@ -134,9 +162,15 @@
 
   <template id="tpl-segment">
     <article class="seg">
-      <header class="seg-head"><span class="seg-who"></span><time class="seg-time"></time><span class="seg-langs"></span></header>
-      <p class="seg-text"></p>
-      <p class="seg-original"></p>
+      <span class="channel-icon"><svg class="icon" aria-hidden="true"><use/></svg></span>
+      <header class="seg-head">
+        <span class="seg-who"></span>
+        <span class="seg-langs"></span>
+        <button class="btn btn-icon copy-line" type="button" title="Copy translation" aria-label="Copy translation"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
+        <time class="seg-time"></time>
+      </header>
+      <p class="seg-text" dir="auto"></p>
+      <p class="seg-original" dir="auto"></p>
     </article>
   </template>
 </body>

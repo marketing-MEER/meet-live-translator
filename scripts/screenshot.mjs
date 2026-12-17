@@ -32,10 +32,10 @@ try {
     const label = (key, source, status) => {
       const card = document.querySelector(`#card-${key}`);
       card.querySelector('[data-field="source"]').selectedOptions[0].text = source;
-      Object.assign(card.querySelector('[data-role="status"]'), { textContent: status, title: status });
+      card.querySelector('.status-text').textContent = status;
     };
     label('others', 'Shared tab or screen', 'Listening · tab');
-    label('me', 'Default microphone', 'Listening · Built-in mic');
+    label('me', 'Default microphone', 'Listening');
     for (const seg of [...document.querySelectorAll('.seg')].slice(0, -n)) seg.remove();
     document.querySelector('#feed').scrollTop = 0;
   }, SHOWN);

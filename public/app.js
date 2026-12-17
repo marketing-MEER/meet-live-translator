@@ -33,7 +33,7 @@ let startedAt = 0;
 let stoppedAt = 0;
 let pip = null;
 const pipLines = new Map();
-let pipEndTop = 0; // where scrollPipToEnd left the captions; Infinity once the reader scrolls up
+let pipScroll;
 
 const channels = Object.fromEntries(
   ['others', 'me'].map((key) => [
@@ -58,28 +58,36 @@ const isRunning = (ch) => Boolean(ch.session);
 // ── Transcript ─────────────────────────────────────────────────────────────
 
 const feed = $('#feed');
+const feedScroll = followLatest(feed, $('#jump'));
 const segmentElements = new Map();
 const transcript = new Transcript({ onChange: renderSegment });
 let persistTimer = 0;
 
+function appendSegment(seg) {
+  const el = $('#tpl-segment').content.firstElementChild.cloneNode(true);
+  el.dataset.speaker = seg.speaker;
+  $('.channel-icon use', el).setAttribute('href', seg.speaker === 'me' ? '#i-me' : '#i-others');
+  $('.seg-who', el).textContent = LABELS[seg.speaker] ?? seg.speaker;
+  const time = $('.seg-time', el);
+  const started = new Date(seg.startedAt);
+  time.textContent = started.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  time.dateTime = started.toISOString();
+  feed.append(el);
+  segmentElements.set(seg.id, el);
+  return el;
+}
+
 function renderSegment(seg, removed = false) {
-  let el = segmentElements.get(seg.id);
+  const follow = feedScroll.following();
+  const el = segmentElements.get(seg.id);
   if (removed) {
     el?.remove();
     segmentElements.delete(seg.id);
   } else {
-    const follow = isAtEnd();
-    if (!el) {
-      el = $('#tpl-segment').content.firstElementChild.cloneNode(true);
-      el.dataset.speaker = seg.speaker;
-      feed.append(el);
-      segmentElements.set(seg.id, el);
-    }
-    paintSegment(el, seg);
-    if (follow) scrollToEnd();
-    else $('#jump').hidden = false;
+    paintSegment(el ?? appendSegment(seg), seg);
   }
   $('#empty').hidden = segmentElements.size > 0;
+  if (follow) feedScroll.end();
   renderPip(seg, removed);
   // Throttled, not debounced: during a meeting the transcript changes continuously.
   persistTimer ||= setTimeout(persistTranscript, 1000);
@@ -95,10 +103,7 @@ function paintSegment(el, seg) {
   const translation = seg.translation.trim();
   const original = seg.original.trim();
   el.classList.toggle('is-live', !seg.final);
-  $('.seg-who', el).textContent = LABELS[seg.speaker] ?? seg.speaker;
-  const time = $('.seg-time', el);
-  time.textContent = new Date(seg.startedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  time.dateTime = new Date(seg.startedAt).toISOString();
+  $('.copy-line', el).disabled = !translation && !seg.final;
   $('.seg-langs', el).textContent = [seg.srcLang, seg.dstLang].filter(Boolean).join(' → ');
 
   // Until the translation arrives the original is shown below a typing hint;
@@ -127,21 +132,33 @@ function setText(el, text, interim) {
   el.append(span);
 }
 
-const isAtEnd = (el = feed) => el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-function scrollToEnd() {
-  feed.scrollTop = feed.scrollHeight;
-  $('#jump').hidden = true;
-}
-
-// The floating captions mirror the whole transcript and follow the newest line while the reader is at
-// the end. Scrolling up pauses that until they scroll back down or press "Back to live".
-// Following is read from the scroll position, not from scroll events: those arrive a frame late, so a
-// line rendered in between would snap the reader back down. A resize or a bigger font leaves a gap
-// below too, but keeps scrollTop where it was, so it does not count as scrolling up.
-function isPipFollowing(list) {
-  if (isAtEnd(list)) return true;
-  if (list.scrollTop < pipEndTop) pipEndTop = Infinity;
-  return pipEndTop !== Infinity;
+// Read scrollTop before painting each chunk. A scroll event can arrive a frame late.
+// Keep following across a resize unless the reader has moved up from our last position.
+function followLatest(list, jump) {
+  let lastTop = 0;
+  function following() {
+    if (list.scrollHeight - list.scrollTop - list.clientHeight < 16) return true;
+    if (list.scrollTop < lastTop) lastTop = Infinity;
+    return lastTop !== Infinity;
+  }
+  function end() {
+    list.scrollTop = list.scrollHeight;
+    lastTop = list.scrollTop;
+    jump.hidden = true;
+  }
+  function reflow() {
+    if (following()) end();
+  }
+  list.addEventListener('scroll', () => {
+    jump.hidden = following();
+    if (jump.hidden) lastTop = list.scrollTop;
+  });
+  jump.addEventListener('click', end);
+  // PiP continues to resize even when Chrome throttles the main tab.
+  const view = list.ownerDocument.defaultView;
+  const observer = new view.ResizeObserver(reflow);
+  observer.observe(list);
+  return { following, end, reflow, disconnect: () => observer.disconnect() };
 }
 
 /** Applies one segment change; without a segment it rebuilds the captions from the transcript. */
@@ -149,7 +166,7 @@ function renderPip(seg, removed = false) {
   if (!pip) return;
   const doc = pip.document;
   const list = $('.pip-feed', doc);
-  const follow = !seg || isPipFollowing(list);
+  const follow = !seg || pipScroll.following();
   if (!seg) {
     pipLines.clear();
     list.replaceChildren(...transcript.segments.map((s) => paintPipLine(doc, s)));
@@ -161,8 +178,7 @@ function renderPip(seg, removed = false) {
   } else {
     list.append(paintPipLine(doc, seg));
   }
-  if (follow) scrollPipToEnd();
-  else $('.jump', doc).hidden = false;
+  if (follow) pipScroll.end();
 }
 
 function paintPipLine(doc, seg) {
@@ -170,6 +186,7 @@ function paintPipLine(doc, seg) {
   if (!line) {
     line = doc.createElement('p');
     line.dataset.speaker = seg.speaker;
+    line.dir = 'auto';
     pipLines.set(seg.id, line);
   }
   line.className = `pip-line${seg.final ? '' : ' is-live'}`;
@@ -177,12 +194,8 @@ function paintPipLine(doc, seg) {
   return line;
 }
 
-function scrollPipToEnd() {
-  if (!pip) return;
-  const list = $('.pip-feed', pip.document);
-  list.scrollTop = list.scrollHeight;
-  pipEndTop = list.scrollTop;
-  $('.jump', pip.document).hidden = true;
+function captionPlaceholder() {
+  return live ? 'Waiting for speech…' : 'Press Start in Live Translate to begin.';
 }
 
 async function togglePip() {
@@ -190,24 +203,51 @@ async function togglePip() {
   if (!('documentPictureInPicture' in window)) {
     return toast('Floating captions require desktop Chrome.');
   }
-  pip = await documentPictureInPicture.requestWindow({ width: 640, height: 200 });
+  try {
+    pip = await documentPictureInPicture.requestWindow({ width: 640, height: 200 });
+  } catch {
+    return toast('Could not open captions. Try again from the main window.');
+  }
   const doc = pip.document;
   doc.title = 'Captions';
   const link = doc.createElement('link');
   link.rel = 'stylesheet';
   link.href = new URL('style.css', location.href).href;
-  doc.head.append(link);
-  doc.documentElement.style.setProperty('--text-size', `${settings.fontSize}px`);
+  doc.documentElement.lang = 'en';
   doc.body.className = 'pip';
   const list = Object.assign(doc.createElement('div'), { className: 'pip-feed' });
-  const jump = Object.assign(doc.createElement('button'), { className: 'jump', type: 'button', hidden: true, textContent: 'Back to live' });
-  doc.body.append(list, jump);
-  list.addEventListener('scroll', () => {
-    if (isAtEnd(list)) jump.hidden = true;
+  const jump = Object.assign(doc.createElement('button'), {
+    className: 'jump', type: 'button', hidden: true, textContent: $('#jump').textContent,
   });
-  jump.addEventListener('click', scrollPipToEnd);
-  pip.addEventListener('resize', () => isPipFollowing(list) && scrollPipToEnd());
+  list.setAttribute('role', 'log');
+  list.setAttribute('aria-label', 'Translated captions');
+  list.dataset.placeholder = captionPlaceholder();
+  const tools = doc.createElement('div');
+  tools.className = 'pip-tools';
+  const size = $('#font-size');
+  for (const step of [-1, 1]) {
+    const button = doc.createElement('button');
+    button.textContent = step < 0 ? 'A−' : 'A+';
+    button.title = step < 0 ? 'Decrease text size' : 'Increase text size';
+    button.setAttribute('aria-label', button.title);
+    button.addEventListener('click', () => {
+      size.stepUp(step);
+      saveFontSize();
+    });
+    tools.append(button);
+  }
+  doc.body.append(list, jump, tools);
+  const scroll = followLatest(list, jump);
+  pipScroll = scroll;
+  link.addEventListener('load', () => {
+    scroll.reflow();
+    doc.fonts.ready.then(scroll.reflow);
+  });
+  doc.head.append(link);
+  applyFontSize();
   pip.addEventListener('pagehide', () => {
+    scroll.disconnect();
+    pipScroll = null;
     pip = null;
     pipLines.clear();
     $('#pip').setAttribute('aria-pressed', 'false');
@@ -357,7 +397,11 @@ function restartSessions() {
 
 async function startAll() {
   const keys = Object.keys(channels).filter((key) => settings[key].enabled);
-  if (!keys.length) return toast('Turn on at least one source.');
+  if (!keys.length) {
+    showSources(true);
+    return toast('Turn on at least one source.');
+  }
+  if (narrow.matches) showSources(false);
   startedAt = Date.now();
   for (const ch of Object.values(channels)) ch.sentMs = ch.outBytes = 0;
   launching = true;
@@ -381,6 +425,11 @@ function syncLive() {
   const button = $('#start');
   button.textContent = live ? 'Stop' : 'Start';
   button.classList.toggle('is-live', live);
+  for (const jump of [$('#jump'), pip && $('.jump', pip.document)]) {
+    if (jump) jump.textContent = live ? 'Back to live' : 'Jump to latest';
+  }
+  if (pip) $('.pip-feed', pip.document).dataset.placeholder = captionPlaceholder();
+  updateOverview();
   for (const key of Object.keys(channels)) {
     channels[key].card.classList.toggle('is-running', isRunning(channels[key]));
     field(key, 'source').disabled = channels[key].starting;
@@ -401,9 +450,10 @@ function setStatus(key, state, message = '') {
     reconnecting: `Reconnecting · ${message}`,
     error: message,
   }[state];
-  el.textContent = text;
+  $('.status-text', el).textContent = state === 'live' && field(key, 'source').value !== 'display' ? 'Listening' : text;
   el.title = text;
   el.dataset.state = state;
+  updateOverview();
 }
 
 function setLevel(key, rms) {
@@ -435,6 +485,7 @@ async function refreshDevices() {
     select.value = settings[key].source;
     if (select.selectedIndex < 0) select.selectedIndex = 0;
   }
+  updateOverview();
 }
 
 // ── Settings & controls ────────────────────────────────────────────────────
@@ -463,12 +514,62 @@ function fillLanguages(select) {
   select.replaceChildren(frequent, all);
 }
 
+function saveFontSize() {
+  settings.fontSize = Number($('#font-size').value);
+  saveSettings();
+  applyFontSize();
+}
+
 function applyFontSize() {
+  const size = $('#font-size');
   for (const doc of [document, pip?.document].filter(Boolean)) {
     doc.documentElement.style.setProperty('--text-size', `${settings.fontSize}px`);
   }
-  const list = pip && $('.pip-feed', pip.document);
-  if (list && isPipFollowing(list)) scrollPipToEnd();
+  if (pip) {
+    $('.pip-tools button:first-child', pip.document).disabled = size.value === size.min;
+    $('.pip-tools button:last-child', pip.document).disabled = size.value === size.max;
+    pipScroll.reflow();
+  }
+  feedScroll.reflow();
+}
+
+const narrow = matchMedia('(max-width: 840px)');
+
+function showSources(open) {
+  $('#sidebar').hidden = !open;
+  $('.pane').inert = open && narrow.matches;
+  $('#sources').setAttribute('aria-expanded', String(open));
+  $('#panel').setAttribute('aria-expanded', String(open));
+}
+
+function updateOverview() {
+  for (const [key, { status }] of Object.entries(channels)) {
+    const { enabled, target } = settings[key];
+    const summary = $(`#summary-${key}`);
+    const value = !enabled ? 'Off' : status.state === 'error' ? 'Error' : languageName(target);
+    summary.textContent = `${LABELS[key]} · ${value}`;
+    summary.parentElement.dataset.state = status.state;
+  }
+  const enabled = Object.values(channels).filter(({ key }) => settings[key].enabled);
+  const listening = enabled.some(({ status }) => status.state === 'live');
+  const error = enabled.find(({ status }) => status.state === 'error');
+  let title = 'Ready to translate';
+  let copy = settings.others.enabled && field('others', 'source').value === 'display'
+    ? 'Press Start and share a tab or screen with audio to see live translations here.'
+    : 'Press Start to translate speech from your selected audio sources.';
+  if (live) {
+    title = listening ? 'Listening…' : 'Connecting…';
+    copy = listening ? 'Your transcript will appear here as people speak.' : 'Waiting for your audio sources.';
+  } else if (error) {
+    title = 'Check your audio source';
+    copy = error.status.message;
+  } else if (!enabled.length) {
+    title = 'Choose an audio source';
+    copy = 'Turn on Meeting or You to start translating.';
+  }
+  $('#empty').classList.toggle('is-live', listening);
+  $('#empty-title').textContent = title;
+  $('#empty-copy').textContent = copy;
 }
 
 function bindControls() {
@@ -494,6 +595,7 @@ function bindControls() {
     });
     source.addEventListener('change', () => {
       s.source = source.value;
+      updateOverview();
       saveSettings();
       if (isRunning(channels[key])) {
         stopChannel(key);
@@ -502,6 +604,7 @@ function bindControls() {
     });
     target.addEventListener('change', () => {
       s.target = target.value;
+      updateOverview();
       saveSettings();
       channels[key].session?.restart();
     });
@@ -513,6 +616,10 @@ function bindControls() {
     setStatus(key, 'stopped');
   }
 
+  const panel = $('.settings');
+  panel.addEventListener('toggle', () => {
+    if (panel.open) panel.scrollIntoView({ block: 'nearest' });
+  });
   const context = $('#context');
   const voice = $('#voice');
   const echo = $('#echo');
@@ -545,23 +652,31 @@ function bindControls() {
     settings.showOriginal = showOriginal.checked;
     saveSettings();
     feed.classList.toggle('hide-original', !settings.showOriginal);
+    feedScroll.reflow();
   });
-  fontSize.addEventListener('input', () => {
-    settings.fontSize = Number(fontSize.value);
-    saveSettings();
-    applyFontSize();
-  });
+  fontSize.addEventListener('input', saveFontSize);
 
   $('#start').addEventListener('click', () => (live ? stopAll() : startAll()));
   $('#pip').addEventListener('click', togglePip);
-  $('#jump').addEventListener('click', scrollToEnd);
-  feed.addEventListener('scroll', () => {
-    if (isAtEnd()) $('#jump').hidden = true;
+  $('#dismiss').addEventListener('click', () => { $('#banner').hidden = true; });
+  showSources(!narrow.matches);
+  narrow.addEventListener('change', () => showSources(!narrow.matches));
+  for (const control of [$('#panel'), $('#sources')]) {
+    control.addEventListener('click', () => showSources($('#sidebar').hidden));
+  }
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && narrow.matches && !$('#sidebar').hidden) {
+      showSources(false);
+      $('#sources').focus();
+    }
   });
-  $('#copy').addEventListener('click', async () => {
+  feed.addEventListener('click', (event) => {
+    const button = event.target.closest('.copy-line');
+    if (button) copyText($('.seg-text', button.closest('.seg')).textContent, 'Translation copied.');
+  });
+  $('#copy').addEventListener('click', () => {
     if (!transcript.segments.length) return toast('The transcript is empty.');
-    await navigator.clipboard.writeText(transcript.toMarkdown(LABELS));
-    toast('Transcript copied.');
+    copyText(transcript.toMarkdown(LABELS), 'Transcript copied.');
   });
   $('#export').addEventListener('click', () => {
     if (!transcript.segments.length) return toast('The transcript is empty.');
@@ -577,6 +692,7 @@ function bindControls() {
     segmentElements.clear();
     persistTranscript();
     $('#empty').hidden = false;
+    feedScroll.end();
     renderPip();
   });
 
@@ -585,6 +701,15 @@ function bindControls() {
   addEventListener('beforeunload', (event) => {
     if (live) event.preventDefault();
   });
+}
+
+async function copyText(text, confirmation) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(confirmation);
+  } catch {
+    toast('Could not copy. Check your clipboard permissions.');
+  }
 }
 
 let toastTimer = 0;
@@ -598,7 +723,7 @@ function toast(message) {
 
 function banner(message, tone = 'error') {
   const el = $('#banner');
-  el.textContent = message;
+  $('#banner-text').textContent = message;
   el.dataset.tone = tone;
   el.hidden = false;
 }
@@ -627,8 +752,11 @@ function tick() {
 async function init() {
   bindControls();
   transcript.load(JSON.parse(localStorage.getItem(TRANSCRIPT_KEY) || '[]'));
-  for (const seg of transcript.segments) renderSegment(seg);
-  scrollToEnd();
+  // Restore the history in one layout pass, without scrolling for every saved line.
+  for (const seg of transcript.segments) paintSegment(appendSegment(seg), seg);
+  $('#empty').hidden = segmentElements.size > 0;
+  feedScroll.end();
+  document.fonts.ready.then(feedScroll.reflow);
   refreshDevices();
   syncLive();
   setInterval(tick, 1000);
@@ -641,8 +769,9 @@ async function init() {
   } catch {
     return banner('The local server is not responding. Start it with yarn start.');
   }
-  $('#model').textContent = server.model;
-  if (server.mock) banner('Demo mode: sentences are simulated and Gemini is not called.', 'info');
+  $('#model').textContent = server.model === 'gemini-4-live-translate' ? 'Gemini 4 Live Translate' : server.model;
+  $('#model').title = server.model;
+  if (server.mock) banner('Demo mode · Sample translations, no audio sent to Gemini.', 'info');
   else if (!server.hasKey) banner('GEMINI_API_KEY is missing from the server .env file.');
 }
 

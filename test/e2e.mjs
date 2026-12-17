@@ -140,6 +140,47 @@ try {
   assert.ok((await page.locator('.seg').count()) > 0, 'transcript restored after reload');
   step('transcript persisted');
 
+  // With the session stopped, no incoming text can mask a missed resize or font change.
+  const atEnd = (list) => list.scrollHeight - list.scrollTop - list.clientHeight < 2;
+  const [history] = await Promise.all([context.waitForEvent('page'), page.click('#pip')]);
+  const captions = history.locator('.pip-feed');
+  await history.setViewportSize({ width: 460, height: 180 });
+  await history.evaluate(() => document.fonts.ready);
+  await history.waitForFunction(atEnd, await captions.elementHandle());
+  await history.setViewportSize({ width: 320, height: 135 });
+  await history.waitForFunction(atEnd, await captions.elementHandle());
+  const size = Number(await page.inputValue('#font-size'));
+  await history.click('.pip-tools button:last-child');
+  assert.equal(Number(await page.inputValue('#font-size')), size + 1);
+  assert.ok(await captions.evaluate(atEnd));
+  await captions.evaluate((list) => list.scrollTo(0, 0));
+  await history.locator('.jump').waitFor();
+  await history.click('.pip-tools button:first-child');
+  assert.equal(await captions.evaluate((list) => list.scrollTop), 0);
+  await history.click('.jump');
+  assert.ok(await captions.evaluate(atEnd));
+  await history.close();
+  await page.waitForSelector('#pip[aria-pressed="false"]');
+  step('resizing and reading saved captions');
+
+  await page.click('#panel');
+  assert.ok(await page.isHidden('#sidebar'));
+  await page.setViewportSize({ width: 320, height: 600 });
+  await page.click('#sources');
+  assert.ok(await page.isVisible('#sidebar'));
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isHidden('#sidebar'));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.uncheck('#show-original');
+  assert.ok(await page.locator('.seg-original').first().isHidden());
+  await page.check('#show-original');
+  const feed = page.locator('#feed');
+  assert.ok(await feed.evaluate(atEnd));
+  await feed.evaluate((list) => list.scrollTo(0, 0));
+  await page.click('#jump');
+  assert.ok(await feed.evaluate(atEnd));
+  step('narrow window, source controls and transcript navigation');
+
   assert.deepEqual(problems, [], 'no console errors');
   console.log('e2e ok');
 } finally {

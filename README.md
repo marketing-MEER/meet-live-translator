@@ -53,7 +53,14 @@ To run it in its own window, use Chrome's menu > Cast, save, and share > Install
 
 Use headphones, otherwise the You channel also picks up the meeting audio.
 
-With "Play the translation" on, the translated speech must not be translated again, or it loops. While it plays, inputs that can hear it get silence: the microphone and input devices such as BlackHole, plus a shared screen unless Chrome keeps the page's own audio out of it (it does on Windows and macOS). A shared tab is never affected. Anything said over the translation in the meantime is not translated.
+With "Play translation" on, the translated speech must not be translated again, or it loops. While it plays, inputs that can hear it get silence: the microphone and input devices such as BlackHole, plus a shared screen unless Chrome keeps the page's own audio out of it (it does on Windows and macOS). A shared tab is never affected. Anything said over the translation in the meantime is not translated.
+
+## Reading during a call
+
+- Hide the sidebar with the button next to **Transcript**. In a narrow window, select the language bar to open the audio controls.
+- Toggle **Original** to show or hide the source text. Hover over a line to copy just its translation.
+- Open **Captions** to keep translations above a call or video. Move the pointer over the floating window to reveal **A−** and **A+**. They adjust the text size in both windows.
+- Scroll up in either window to read earlier lines. Select **Back to live** to resume following new speech in that window.
 
 ## Demo mode
 
