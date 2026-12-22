@@ -37,7 +37,7 @@
     </div>
     <div class="topbar-right">
       <span class="stat timer" title="Session duration"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span id="elapsed">0:00</span></span>
-      <span class="stat" id="cost" title="Estimated cost">$0.00</span>
+      <span class="stat" id="cost" title="Estimated cost">$0.00 · Only for paid accounts</span>
       <button class="btn btn-primary" id="start" type="button">Start</button>
     </div>
   </header>
@@ -72,6 +72,8 @@
         </header>
         <label class="field"><span>Source</span><select data-field="source"><option value="display">Shared tab or screen</option></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></label>
         <label class="field"><span>Translate to</span><select data-field="target"></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></label>
+        <label class="field"><span>Output</span><select data-field="output"></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></label>
+        <p class="output-warning" data-field="output-warning" role="status" hidden></p>
         <label class="check playback"><svg class="icon" aria-hidden="true"><use href="#i-headphones"/></svg>Play translation<input type="checkbox" data-field="listen" aria-label="Play meeting translation"></label>
       </section>
 
@@ -92,7 +94,16 @@
         </header>
         <label class="field"><span>Microphone</span><select data-field="source"><option value="default">Default microphone</option></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></label>
         <label class="field"><span>Translate to</span><select data-field="target"></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></label>
+        <label class="field"><span>Output</span><select data-field="output"></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></label>
+        <p class="output-warning" data-field="output-warning" role="status" hidden></p>
         <label class="check playback"><svg class="icon" aria-hidden="true"><use href="#i-headphones"/></svg>Play translation<input type="checkbox" data-field="listen" aria-label="Play microphone translation"></label>
+        <button class="btn" type="button" id="real-voice" aria-pressed="false" disabled>My real voice</button>
+      </section>
+
+      <section class="card" aria-label="Audio setup">
+        <label class="check"><input type="checkbox" id="headphones"> I wear headphones</label>
+        <label class="check" title="Applies the next time you share the Meet tab"><input type="checkbox" id="mute-original"> Mute original audio from the shared tab</label>
+        <button class="btn" type="button" id="show-devices">Show audio devices</button>
       </section>
 
       <details class="card settings">
@@ -130,7 +141,7 @@
         <h1>Transcript</h1>
         <div class="toolbar">
           <label class="check original" title="Show the original text"><input type="checkbox" id="show-original">Original</label>
-          <button class="btn" id="copilot" type="button" aria-label="Copilot" aria-expanded="false" aria-controls="assistant" title="Copilot"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg><span>Copilot</span></button>
+          <button class="btn" id="copilot" type="button" aria-label="Copilot" aria-expanded="false" aria-controls="assistant" title="Copilot" hidden><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg><span>Copilot</span></button>
           <button class="btn" id="pip" type="button" aria-label="Floating captions" aria-pressed="false" title="Floating captions"><svg class="icon" aria-hidden="true"><use href="#i-pip"/></svg><span>Captions</span></button>
           <span class="divider"></span>
           <button class="btn btn-icon" id="copy" type="button" title="Copy" aria-label="Copy the transcript"><svg class="icon"><use href="#i-copy"/></svg></button>

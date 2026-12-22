@@ -17,7 +17,6 @@ Web app (Chrome desktop, served by `yarn start` at http://localhost:5173) that l
 | `public/index.html`, `style.css` | Markup and styles. |
 | `public/manifest.webmanifest`, `icon-*.png` | PWA manifest (installable in Chrome; no service worker needed) and icons. |
 | `docs/gemini-live-protocol.md` | Verified protocol facts. |
-| `Dockerfile`, `.dockerignore` | Container image: `package.json`, `server.js`, `public/` only, no install step. |
 
 Data flow: capture (`AudioSource`) -> `pcm-worklet` chunks -> `LiveSession.pushAudio` -> WebSocket -> Gemini -> `LiveSession` events (`transcript`, `audio`, `turn`, `closed`) -> `Transcript.add/end` -> `onChange` -> DOM (`renderSegment`, `renderPip`) and localStorage. `audio` events go to `PcmPlayer` if "listen" is on; while it plays, inputs that would translate that speech again get silence (`replaysPlayback`), or it would loop through the speakers or the system mix.
 

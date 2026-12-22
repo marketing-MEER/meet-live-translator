@@ -1,6 +1,0 @@
-# Only what the image copies; keeps .env and everything else out of the build context.
-*
-!package.json
-!server.js
-!copilot.js
-!public/

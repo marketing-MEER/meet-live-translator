@@ -5,8 +5,8 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
 
-export const PORT = 5199;
-export const BASE = `http://localhost:${PORT}`;
+export const PORT = Number(process.env.MEET_TEST_PORT) || 5199;
+export const BASE = `http://127.0.0.1:${PORT}`;
 export const VIEWPORT = { width: 1280, height: 800 };
 
 /**
@@ -48,8 +48,9 @@ export async function openApp(page) {
     localStorage.setItem(
       'live-translate:settings',
       JSON.stringify({
-        others: { enabled: true, source: 'default', target: 'en' },
-        me: { enabled: true, source: 'default', target: 'it' },
+        headphones: false,
+        others: { enabled: true, source: 'default', target: 'en', listen: false, output: 'headphones' },
+        me: { enabled: true, source: 'default', target: 'it', listen: false },
       }),
     ),
   );

@@ -7,3 +7,6 @@ node_modules/
 .yarn/*
 !.yarn/releases
 .pnp.*
+
+# Local launcher state and test output
+runs/

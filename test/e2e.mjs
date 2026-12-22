@@ -7,6 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { launchBrowser, openApp, startServer, VIEWPORT } from './browser.mjs';
+import { installMeetDevices } from './meet-devices.mjs';
 
 const server = await startServer({ goAwayMs: 4000 });
 const problems = [];
@@ -17,6 +18,7 @@ try {
   browser = await launchBrowser();
   const context = await browser.newContext({ viewport: VIEWPORT });
   const page = await context.newPage();
+  await installMeetDevices(page);
   page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 
@@ -25,6 +27,9 @@ try {
     if (new URL(req.url()).pathname === '/api/copilot') requests.push(req.postDataJSON());
   });
   await openApp(page);
+  // The local UI hides Copilot. Expose its controls here to retain upstream regression coverage.
+  const revealCopilot = () => page.locator('#copilot').evaluate((button) => { button.hidden = false; });
+  await revealCopilot();
   const cdp = await context.newCDPSession(page);
   const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
   // Playwright contexts are incognito, which Chrome reports as its own (expected) error.
@@ -58,6 +63,7 @@ try {
   await drag(page, copilotGrip, 0, -135);
   assert.equal(await height(page), initialHeight + 135);
   await page.reload();
+  await revealCopilot();
   await page.click('#copilot');
   assert.equal(await width(), initialWidth + 110);
   assert.equal(await height(page), initialHeight + 135);
@@ -202,6 +208,7 @@ try {
   step('markdown export');
 
   await page.reload();
+  await revealCopilot();
   assert.ok((await page.locator('.seg').count()) > 0, 'transcript restored after reload');
   step('transcript persisted');
 
@@ -224,6 +231,7 @@ try {
   assert.equal(await captions.evaluate((list) => list.scrollTop), 0);
   await history.click('.jump');
   assert.ok(await captions.evaluate(atEnd));
+  await history.locator('.pip-copilot').evaluate((button) => { button.hidden = false; });
   await history.click('.pip-copilot');
   await history.selectOption('.pip-actions', 'reply');
   await history.locator('.copy-answer').waitFor();
@@ -279,6 +287,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.click('.assistant-close');
   const line = page.locator('.seg').first();
+  await line.locator('.explain-line').evaluate((button) => { button.hidden = false; });
   await line.hover();
   const word = await line.locator('.seg-text').evaluate((el) => {
     const range = document.createRange();

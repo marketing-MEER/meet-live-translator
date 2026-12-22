@@ -1,174 +1,160 @@
-# Live Translate
+<div align="center">
 
-Live translation of meeting audio in the browser, for people who sit in meetings in a language they do not fully follow.
+# 🌍 meet-live-translator
 
-Built for Google's new [`gemini-4-live-translate`](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-live-gemini-4-live-translate/) model on the Gemini Live API.
+### Hear a Google Meet call in your language and speak in theirs, live, on your own PC
 
-![Live Translate](docs/screenshot.png)
+[![tests](https://github.com/marketing-MEER/meet-live-translator/actions/workflows/ci.yml/badge.svg)](https://github.com/marketing-MEER/meet-live-translator/actions/workflows/ci.yml)
+![Node.js](https://img.shields.io/badge/node-20.12%2B-blue?logo=nodedotjs&logoColor=white)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
+![API key](https://img.shields.io/badge/API%20key-bring%20your%20own-brightgreen)
+![Windows](https://img.shields.io/badge/launcher-Windows-0078D6?logo=windows&logoColor=white)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Meer%20Hamza-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/meerhamza-seo)
 
-## What it does
+[🚀 Quick start](#quick-start) · [⚙️ How it works](#how-it-works) · [🎧 Audio setup](#audio-setup) · [❓ FAQ](#faq) · [👤 Author](#author)
 
-Two channels, each with its own Gemini Live session and its own target language (the source language is detected automatically):
+</div>
 
-- **Meeting**: the other participants. Audio of a shared tab, window or screen, or an audio input such as BlackHole.
-- **You**: your microphone.
+---
 
-Features:
+## 💡 What it does
 
-- Live translation with the original text below it.
-- Optional playback of the translated audio.
-- Floating captions (Document Picture-in-Picture) that stay on top of other apps.
-- Glossary and context for names and terms.
-- Markdown export (`transcript-<date>.md`) and copy to clipboard.
-- Optional text Copilot for reply drafts, summaries, explanations, questions and meeting notes.
-- A live cost estimate.
-- The transcript is kept in the browser between sessions.
-- Long meetings: Gemini connections last about 10 minutes, so the app opens a new one before that and switches at the next pause in speech.
+Google Meet's own live translation needs a paid Google plan. This tool gives you two-way voice translation in
+any Meet call from a free Google AI Studio key. You speak English, the other person hears German. They speak
+German, you hear English. Any language pair the model supports works the same way.
 
-## Requirements
+- ✅ **Two channels:** the meeting is translated into your language, your microphone into theirs
+- ✅ **Your translated voice goes into Meet** as a microphone through the free VB-CABLE driver
+- ✅ **"My real voice" button** to say something untranslated, then switch back
+- ✅ **Live captions and transcript** with the original text, Markdown export and floating captions
+- ✅ **One double-click to start** on Windows: `start.cmd` opens Chrome with the translator
+- ✅ Free, MIT licensed. Your key stays on your PC and is never written into the project folder.
 
-- Desktop Chrome
-- Node.js >= 20.12
-- Yarn, via Corepack
-- A Gemini API key (https://aistudio.google.com/apikey). A paid tier is recommended for meetings: on the free tier Google may use the content to improve its products.
+Built on [sacconazzo/audio-live-translation](https://github.com/sacconazzo/audio-live-translation) (MIT), with a
+Windows launcher, Meet audio routing and a free-tier safety check added.
 
-## Quick start
+## 📊 Why this matters
 
-```sh
+Calls across languages usually end in typed chat messages or a paid interpreter. Google's
+[`gemini-4-live-translate`](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-live-gemini-4-live-translate/)
+model translates speech to speech in real time. This project puts it inside a normal Meet call, with no
+Meet add-on and no paid Google Workspace plan.
+
+<a id="quick-start"></a>
+
+## 🚀 Quick start
+
+You need Windows, desktop Chrome, [Node.js 20.12+](https://nodejs.org), the free
+[VB-CABLE](https://vb-audio.com/Cable/) driver and a key from
+[Google AI Studio](https://aistudio.google.com/apikey).
+
+```bash
+git clone https://github.com/marketing-MEER/meet-live-translator.git
+cd meet-live-translator
+```
+
+1. Save your key as one line in `%USERPROFILE%\.claude\secrets\gemini-api-key.txt`, or put it anywhere outside
+   the project and set `GEMINI_KEY_FILE` to that file's path.
+2. Double-click **`start.cmd`**. The first time, it asks you to confirm that the key's plan says **Free** in
+   Google AI Studio (billing off). Type `yes`.
+3. Chrome opens the translator at `http://127.0.0.1:5173`. Set up the audio once as shown in
+   [Audio setup](#audio-setup), then click **Start** and share the Meet tab with **Also share tab audio** on.
+
+> [!TIP]
+> Try it without a key first: `start.cmd --demo` plays scripted sample speech and sends nothing to Google.
+> Demo mode needs the dev packages once: `npm.cmd install --ignore-scripts --no-package-lock`.
+
+<a id="how-it-works"></a>
+
+## ⚙️ How it works
+
+1. `start.cmd` runs `launcher.mjs`. It reads your key from the key file, checks you confirmed the Free plan
+   (it remembers only a salted fingerprint of the key, never the key), and starts the local server on
+   `127.0.0.1` only.
+2. The server gives the browser short-lived single-use tokens. The key itself never reaches the browser.
+3. **Meeting channel:** the shared Meet tab's audio streams to Gemini Live and comes back as speech in your
+   language in your headphones.
+4. **You channel:** your laptop microphone streams to Gemini Live and the translated speech plays into
+   **CABLE Input**. Meet uses **CABLE Output** as its microphone, so the other person hears the translation.
+5. If the cable is missing, the translated voice stays silent instead of playing on the wrong speaker.
+6. Gemini connections last about 10 minutes, so the app opens a new one before that and switches at a pause.
+
+<a id="audio-setup"></a>
+
+## 🎧 Audio setup
+
+| Where | Input | Output |
+|---|---|---|
+| Translator **Meeting** | Shared tab or screen | Your headphones |
+| Translator **You** | Laptop microphone | **CABLE Input (VB-Audio Virtual Cable)** |
+| Google Meet **Settings → Audio** | **CABLE Output** as the microphone | Your headphones as the speaker |
+
+Leave **Play translation** on for both channels and **I wear headphones** checked. Full guide, a consent
+sentence for the other person and the 3 most common problems: [docs/google-meet-setup.md](docs/google-meet-setup.md).
+
+## 🧰 More free tools
+
+More small, free tools by the same author: **[SEO Toolbox](https://github.com/marketing-MEER/seo-toolbox)**.
+
+<a id="faq"></a>
+
+## ❓ FAQ
+
+<details><summary><b>Is it really free?</b></summary>
+
+The tool is free. Google's price page lists the live translate model as free of charge on the free tier of the
+Gemini API, with usage limits. Check that your key's plan says **Free** in Google AI Studio if you want to be
+sure nothing is billed. With billing on, Google charges per minute of audio.
+</details>
+
+<details><summary><b>Is my data sent anywhere?</b></summary>
+
+Call audio goes from your browser straight to Google for translation. Nothing is recorded; the transcript is
+kept only in your browser. On the free tier Google may use the content to improve its products, so tell the
+other person and ask before you start (a ready sentence is in the setup guide). The text Copilot from the
+original project is switched off in this launcher.
+</details>
+
+<details><summary><b>Can I offer this to other people or run it on a server?</b></summary>
+
+No, it is built for your own use on your own PC. The server only listens on `127.0.0.1`, and the Docker / Cloud
+Run setup of the original project was removed. Google's terms also ask for the paid tier when an app is offered
+to other users in the EEA.
+</details>
+
+<details><summary><b>Does it work on Mac?</b></summary>
+
+The one-click launcher is Windows only. On a Mac, use the original
+[audio-live-translation](https://github.com/sacconazzo/audio-live-translation) project with BlackHole as the
+virtual cable.
+</details>
+
+## 🧪 Tests
+
+```bash
 corepack enable
 yarn install
-cp .env.example .env   # set GEMINI_API_KEY
-yarn start             # open http://localhost:5173 in Chrome
+yarn test        # unit and integration tests against a mock of the Gemini Live API
+yarn test:e2e    # Chrome end-to-end test in demo mode
 ```
 
-Open it on `http://localhost` (or over HTTPS). Chrome only allows audio capture in a secure context, so a LAN IP address will not work.
+## 📄 License
 
-To run it in its own window, use Chrome's menu > Cast, save, and share > Install page as app.
+[MIT](LICENSE). Free for personal and commercial use. Original project © sacconazzo, changes © Meer Hamza.
+Not affiliated with Google.
 
-## Capturing meeting audio
+<a id="author"></a>
 
-| Meeting | What to do |
-|---|---|
-| Browser meetings (Meet, Teams web, Zoom web) | Share that tab and enable "Share tab audio". |
-| Desktop apps (Zoom, Teams) | Share the entire screen with system audio (Chrome on macOS 14.2+), or route the app's audio through a virtual device such as BlackHole and pick it under "Audio input (e.g. BlackHole)". |
+## 👤 Author
 
-Use headphones, otherwise the You channel also picks up the meeting audio.
+**Meer Hamza** · SEO Team Lead · Berlin 🇩🇪
+10+ years in SEO, AEO and GEO. I build small tools that take the busywork out of marketing.
 
-With "Play translation" on, the translated speech must not be translated again, or it loops. While it plays, inputs that can hear it get silence: the microphone and input devices such as BlackHole, plus a shared screen unless Chrome keeps the page's own audio out of it (it does on Windows and macOS). A shared tab is never affected. Anything said over the translation in the meantime is not translated.
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Connect-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/meerhamza-seo)
+[![Email](https://img.shields.io/badge/Email-meerhamza5%40gmail.com-D14836?logo=gmail&logoColor=white)](mailto:meerhamza5@gmail.com)
 
-## Reading during a call
+<div align="center">
 
-- Hide the sidebar with the button next to **Transcript**. In a narrow window, select the language bar to open the audio controls.
-- Drag the right edge of the sidebar or the top edge of Copilot to resize it. You can also focus a divider and use the arrow keys. Double-click or press Enter to restore automatic sizing. The browser remembers each size separately, including Copilot in floating captions.
-- Toggle **Original** to show or hide the source text. Hover over a line to copy just its translation.
-- Open **Captions** to keep translations above a call or video. Move the pointer over the floating window to reveal **A−** and **A+**. They adjust the text size in both windows.
-- Scroll up in either window to read earlier lines. Select **Back to live** to resume following new speech in that window.
+**If this saved you time, a ⭐ helps others find it.**
 
-## Text Copilot
-
-Open **Copilot** in the transcript toolbar or the floating captions. Opening it makes no API call. Choose an action or ask a question to send text to Gemini 3.1 Flash-Lite. The two windows share the latest answer. Copilot never speaks, posts to the call or modifies the transcript.
-
-- **Suggest reply** drafts a short answer in the **You** target language. **Alternative** requests another draft. Other actions use the **Meeting** target language.
-- **Catch up** covers the last two minutes of transcript time. **Summary** covers the session so far. While live, you can opt into a refresh every two minutes when the text changes. Refresh stops when the call ends, both panels close, another action runs or a request fails.
-- **Action items** extracts follow-ups. **Meeting notes** produces a separate Markdown download. Review names, dates and commitments before sharing.
-- Ask a question in the text box or hover over a transcript line and click the sparkle to explain it. Select a phrase within one line first to explain just those words.
-
-Copilot uses the latest session, including after reload. Starting a new call or clearing the transcript resets the answer and cancels pending requests. Older lines saved before session tracking was added can be explained individually. For replies and catch-up, Copilot uses up to 12,000 characters of recent speech. For questions, summaries, action items and notes it uses up to 96,000. The panel flags partial context. Explanations use only the selected text or line, up to 2,000 characters.
-
-## Demo mode
-
-```sh
-yarn mock
-```
-
-Runs a simulated Gemini with scripted sentences and sample Copilot answers. No key is needed and nothing is sent to Google.
-
-## Cost
-
-Google's paid-tier prices at the time of writing: $0.00525 per minute of audio sent and $0.0315 per minute of translated audio received. Check the current pricing before relying on these numbers.
-
-- Input is billed for the whole time a channel is on.
-- Output is billed only when someone speaks a language other than the target.
-
-A one-hour meeting with both channels costs about $2-2.5 (Meeting only: about $1.5-2), and at most about $4.4 with non-stop speech. The app shows a running estimate.
-
-Copilot adds a [text generation charge](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite) of $0.25 per million input tokens and $1.50 per million output tokens, including reasoning. Each summary refresh is a separate request. The running total includes estimates for completed responses with usage metadata. Hover over the total for the Copilot subtotal. Canceled or incomplete requests may still incur charges.
-
-## Privacy and security
-
-- The API key stays on the local server. The browser only receives single-use ephemeral tokens.
-- Audio streams directly from the browser to Google. The app keeps the transcript in the browser's localStorage and does not record audio.
-- On a Copilot request the server forwards transcript text and, where applicable, the question or previous draft to Gemini. It does not save that text or the response. The browser keeps Copilot answers in memory only. Demo mode makes no Google requests.
-- By default the server listens on 127.0.0.1. Binding to a non-loopback `HOST` requires `APP_PASSWORD` (Basic Auth) or `EDGE_SECRET` (see [Deploying](#deploying)), or the server refuses to start (demo mode excepted: it uses no key).
-
-## Configuration
-
-Set in `.env` (see `.env.example`).
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `GEMINI_API_KEY` | none | Gemini API key. Required except in demo mode. |
-| `PORT` | `5173` | Port to listen on. |
-| `HOST` | `127.0.0.1` | Address to bind. Anything other than loopback requires `APP_PASSWORD`. |
-| `GEMINI_MODEL` | `gemini-4-live-translate` | Model name. |
-| `APP_PASSWORD` | none | If set, the page asks for Basic Auth (any username). |
-| `EDGE_SECRET` | none | Shared secret an edge proxy sends in `x-edge-secret`. If set, requests without it get 403. See [Deploying](#deploying). |
-| `TOKEN_TTL_MIN` | `30` | Lifetime of each ephemeral token, in minutes. |
-| `ENV_FILE` | `.env` | Env file to load instead of `.env`, such as a secret mounted as a file. Must exist when set. |
-
-## Deploying
-
-The `Dockerfile` builds a small image with no dependencies, for Cloud Run or any container host. Serve it over HTTPS: Chrome only captures audio in a secure context.
-
-Anyone who can open the page can spend your API key, so protect it in one of two ways:
-
-- `APP_PASSWORD`: Basic Auth in the app itself.
-- `EDGE_SECRET`: for an edge that already enforces access, such as a Cloudflare Worker behind Cloudflare Access. The edge forwards every request with `x-edge-secret: <EDGE_SECRET>` and `x-original-host: <public host>`. Requests without the secret get 403, so the platform URL (such as `*.run.app`) cannot be used to bypass the edge.
-
-On Cloud Run, with both values in Secret Manager (or both in one secret in `.env` format, mounted as a file and named by `ENV_FILE`):
-
-```sh
-gcloud run deploy live-translate --source . --region <region> --allow-unauthenticated \
-  --set-secrets GEMINI_API_KEY=<key-secret>:latest,EDGE_SECRET=<edge-secret>:latest
-```
-
-`--allow-unauthenticated` lets the edge reach the service; access is enforced by the edge and by `EDGE_SECRET`.
-
-## How it works
-
-Capture (`getDisplayMedia` or `getUserMedia`) -> AudioWorklet producing 16 kHz PCM chunks -> `LiveSession` over a WebSocket to Gemini -> transcript -> DOM and localStorage. There are no runtime dependencies and no build step.
-
-| File | Responsibility |
-|---|---|
-| `server.js` | Static server, `/api/config`, `/api/token` (mints ephemeral tokens), security headers, optional Basic Auth. |
-| `copilot.js` | Server-side validation and text generation for `POST /api/copilot` (same origin, 12 requests per minute per server). |
-| `public/copilot.js` | Transcript context, requests and the shared main and PiP controls. |
-| `mock/gemini-mock.js` | Fake Gemini Live endpoint for demo mode and tests. |
-| `public/app.js` | UI controller: settings, channels, DOM rendering, captions, export, cost. |
-| `public/audio.js`, `public/pcm-worklet.js` | Audio capture, resampling to 16 kHz PCM, translated audio playback. |
-| `public/live-session.js` | One logical stream over WebSocket: setup, rotation, reconnect with backoff. |
-| `public/transcript.js` | Turns transcription chunks into segments. No DOM. |
-| `docs/gemini-live-protocol.md` | Protocol facts the code relies on. |
-| `Dockerfile` | Container image for deployment. |
-
-## Development
-
-```sh
-yarn test                      # unit and integration tests against the mock
-yarn test:e2e                  # Chrome via playwright-core, demo mode; CHROME_PATH is optional
-MOCK_GOAWAY_MS=5000 yarn mock  # the mock sends goAway, which exercises connection rotation
-yarn screenshot                # regenerates docs/screenshot.png
-```
-
-`AGENTS.md` and `.claude/skills` describe the architecture and the maintenance workflow for coding agents.
-
-## Limitations
-
-- Desktop Chrome only: audio capture from a tab and Document Picture-in-Picture are Chrome features.
-- The automated tests run against a mock of the Live API whose message shapes follow Google's documentation.
-- Translation runs in the app's tab: closing or reloading it stops the session (the transcript is kept).
-- Not affiliated with Google.
-
-## License
-
-MIT, see [LICENSE](LICENSE).
+</div>

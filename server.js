@@ -9,13 +9,16 @@ import { fileURLToPath } from 'node:url';
 import { handleCopilot, HttpError } from './copilot.js';
 
 // ENV_FILE points at another env file, such as a secret mounted as a file; it must exist. .env is optional.
-if (process.env.ENV_FILE) {
-  process.loadEnvFile(process.env.ENV_FILE);
-} else {
-  try {
-    process.loadEnvFile();
-  } catch {
-    /* .env is optional */
+const LOCAL_LAUNCHER = process.env.MEET_TRANSLATOR_LOCAL === '1';
+if (!LOCAL_LAUNCHER) {
+  if (process.env.ENV_FILE) {
+    process.loadEnvFile(process.env.ENV_FILE);
+  } else {
+    try {
+      process.loadEnvFile();
+    } catch {
+      /* .env is optional */
+    }
   }
 }
 
@@ -87,7 +90,7 @@ async function createSessionUrl() {
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok || !body.name) {
-    const reason = body.error?.message || `HTTP ${response.status}`;
+    const reason = (!LOCAL_LAUNCHER && body.error?.message) || `HTTP ${response.status}`;
     // A rejected key or request will not fix itself by retrying.
     throw new HttpError(502, `Gemini rejected the token request: ${reason}`, [400, 401, 403].includes(response.status));
   }
@@ -160,6 +163,7 @@ async function handle(req, res) {
   if (pathname === '/api/config') {
     return sendJson(res, 200, { model: MODEL, mock: MOCK, hasKey: MOCK || Boolean(API_KEY) });
   }
+  if (LOCAL_LAUNCHER && pathname === '/api/copilot') throw new HttpError(404, 'Not found');
   if (pathname === '/api/token' || pathname === '/api/copilot') {
     if (req.method !== 'POST') throw new HttpError(405, 'Use POST');
     if (!isSameOrigin(req)) throw new HttpError(403, 'Origin not allowed');
@@ -188,18 +192,13 @@ export function createServer() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (!LOOPBACK.has(HOST) && !APP_PASSWORD && !EDGE_SECRET && !MOCK) {
-    console.error(`HOST=${HOST} exposes the server on the network: set APP_PASSWORD or EDGE_SECRET, otherwise anyone can use your API key.`);
-    process.exit(1);
-  }
   const server = createServer();
   if (MOCK) {
     const { attachMockGemini } = await import('./mock/gemini-mock.js');
     attachMockGemini(server, { goAwayAfterMs: Number(env.MOCK_GOAWAY_MS) || 0 });
   }
-  server.listen(PORT, HOST, () => {
-    const host = LOOPBACK.has(HOST) ? 'localhost' : HOST;
-    console.log(`Live Translate on http://${host}:${PORT}${MOCK ? '  (demo mode, Gemini simulated)' : ''}`);
+  server.listen(PORT, '127.0.0.1', () => {
+    console.log(`Live Translate on http://127.0.0.1:${PORT}${MOCK ? '  (demo mode, Gemini simulated)' : ''}`);
     if (!MOCK && !API_KEY) console.warn('Warning: GEMINI_API_KEY is not set (.env file or environment)');
   });
 }

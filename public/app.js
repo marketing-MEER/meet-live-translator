@@ -1,6 +1,6 @@
-import { AudioSource, PcmPlayer, listInputDevices } from './audio.js';
+import { AudioSource, PcmPlayer, isCableMic, isCableSpeaker, isPhysicalId } from './audio.js';
 import { createCopilot } from './copilot.js?v=2';
-import { FREQUENT, LANGUAGES, languageName, matchLanguage } from './languages.js';
+import { FREQUENT, LANGUAGES, languageName } from './languages.js';
 import { LiveSession } from './live-session.js';
 import { attachSplitter } from './resize.js';
 import { Transcript } from './transcript.js';
@@ -13,12 +13,11 @@ const TRANSCRIPT_KEY = 'live-translate:transcript';
 const LABELS = { others: 'Meeting', me: 'You' };
 const PLAYBACK_TAIL_S = 0.5; // room echo and capture latency outlast the played speech
 
-// The meeting is translated into the browser language. Your own voice goes to English,
-// which is pointless (so off by default) when the browser language is English already.
-const browserLanguage = matchLanguage(navigator.language);
 const DEFAULTS = {
-  others: { enabled: true, source: 'display', target: browserLanguage, listen: false },
-  me: { enabled: browserLanguage !== 'en', source: 'default', target: 'en', listen: false },
+  others: { enabled: true, source: 'display', target: 'en', listen: true, output: '' },
+  me: { enabled: true, source: 'default', target: 'de', listen: true, output: 'auto' },
+  headphones: true,
+  muteOriginal: false,
   voice: 'Kore',
   echo: false,
   context: '',
@@ -45,7 +44,9 @@ const channels = Object.fromEntries(
       card: $(`#card-${key}`),
       source: null,
       session: null,
-      player: new PcmPlayer(),
+      player: new PcmPlayer({ onError: () => blockOutput(key, true) }),
+      sink: '',
+      realVoice: false,
       starting: false,
       epoch: 0, // bumped by stopChannel to cancel a start in progress
       status: { state: 'stopped', message: '' },
@@ -56,6 +57,8 @@ const channels = Object.fromEntries(
 );
 const field = (key, name) => channels[key].card.querySelector(`[data-field="${name}"]`);
 const isRunning = (ch) => Boolean(ch.session);
+let deviceRefresh = 0;
+let outputs = [];
 
 // ── Transcript ─────────────────────────────────────────────────────────────
 
@@ -70,6 +73,7 @@ function appendSegment(seg) {
   const el = $('#tpl-segment').content.firstElementChild.cloneNode(true);
   el.dataset.speaker = seg.speaker;
   const explain = $('.explain-line', el);
+  explain.hidden = true;
   // Keep the text selection when the user clicks the line action.
   explain.addEventListener('mousedown', (event) => event.preventDefault());
   explain.addEventListener('click', () => {
@@ -251,7 +255,7 @@ async function togglePip() {
   const reader = Object.assign(doc.createElement('div'), { className: 'reader' });
   reader.append(list, jump, tools);
   const panel = Object.assign(doc.createElement('section'), { className: 'assistant', id: 'assistant', hidden: true });
-  const toggle = Object.assign(doc.createElement('button'), { type: 'button', textContent: 'Copilot', className: 'pip-copilot' });
+  const toggle = Object.assign(doc.createElement('button'), { type: 'button', textContent: 'Copilot', className: 'pip-copilot', hidden: true });
   toggle.setAttribute('aria-controls', 'assistant');
   toggle.setAttribute('aria-expanded', 'false');
   tools.insertBefore(toggle, tools.lastChild);
@@ -295,24 +299,27 @@ async function startChannel(key) {
     const choice = field(key, 'source').value || settings[key].source;
     source =
       choice === 'display'
-        ? await AudioSource.fromDisplay()
-        : await AudioSource.fromDevice(choice, { voice: key === 'me' });
+        ? await AudioSource.fromDisplay({ suppressLocalAudioPlayback: settings.muteOriginal })
+        : await AudioSource.fromDevice(choice, { voice: key === 'me', rejectCable: key === 'me' });
     if (cancelled()) return source.stop();
 
-    const session = new LiveSession({ getUrl: requestSessionUrl, buildSetup: () => buildSetup(key) });
     await source.start((pcm, rms, ms) => {
+      if (ch.source !== source) return;
+      if (ch.realVoice) {
+        ch.player.enqueuePcm(pcm, undefined, 0.25);
+        setLevel(key, rms);
+        return;
+      }
       if (source.hearsPage && replaysPlayback(key)) [pcm, rms] = [new ArrayBuffer(pcm.byteLength), 0];
       setLevel(key, rms);
-      if (session.pushAudio(pcm, rms)) ch.sentMs += ms;
+      if (ch.session?.pushAudio(pcm, rms)) ch.sentMs += ms;
     });
     if (cancelled()) return source.stop();
 
     source.addEventListener('ended', () => stopChannel(key, 'Sharing stopped'));
     ch.source = source;
-    ch.session = session;
-    wireSession(key, session);
-    session.start();
-    if (choice !== 'display') refreshDevices();
+    startSession(key);
+    refreshDevices();
   } catch (error) {
     source?.stop();
     if (!cancelled()) setStatus(key, 'error', mediaErrorMessage(error));
@@ -322,6 +329,33 @@ async function startChannel(key) {
   }
 }
 
+function startSession(key) {
+  const ch = channels[key];
+  const old = ch.session;
+  const session = new LiveSession({ getUrl: requestSessionUrl, buildSetup: () => buildSetup(key) });
+  ch.session = session;
+  old?.stop();
+  wireSession(key, session);
+  session.start();
+}
+
+function setRealVoice(on, restart = true) {
+  const ch = channels.me;
+  if (on === ch.realVoice) return;
+  ch.player.flush();
+  ch.realVoice = on;
+  if (!on && restart && ch.session) startSession('me');
+  syncRealVoice();
+}
+
+function syncRealVoice() {
+  const ch = channels.me;
+  const button = $('#real-voice');
+  button.disabled = !ch.source || !ch.player.ready;
+  button.setAttribute('aria-pressed', String(ch.realVoice));
+  button.textContent = ch.realVoice ? 'Back to translation' : 'My real voice';
+}
+
 /**
  * Whether translated speech playing now would be translated again by this channel's input: speech in
  * another language, or in its own target language when that is repeated too. It reaches microphones
@@ -329,6 +363,7 @@ async function startChannel(key) {
  * so such inputs get silence while it plays. Speaking over the translation is lost meanwhile.
  */
 function replaysPlayback(key) {
+  if (key === 'me' && settings.headphones) return false;
   return Object.entries(channels).some(
     ([other, ch]) =>
       ch.player.isPlaying(PLAYBACK_TAIL_S) && (settings.echo || settings[other].target !== settings[key].target),
@@ -341,8 +376,11 @@ function stopChannel(key, message = '') {
   ch.starting = false;
   ch.session?.stop();
   ch.source?.stop();
-  ch.player.flush();
+  if (key === 'me') setRealVoice(false, false);
+  ch.player.close();
+  ch.sink = '';
   ch.session = ch.source = null;
+  syncRealVoice();
   setLevel(key, 0);
   if (ch.status.state !== 'error' || message) setStatus(key, 'stopped', message);
   syncLive();
@@ -370,9 +408,9 @@ function wireSession(key, session) {
   session.addEventListener('closed', ({ detail }) => transcript.end(key, detail.connId));
   session.addEventListener('audio', ({ detail }) => {
     ch.outBytes += (detail.data.length * 3) / 4;
-    if (settings[key].listen && current()) ch.player.enqueue(detail.data);
+    if (settings[key].listen && current() && !ch.realVoice) ch.player.enqueue(detail.data);
   });
-  session.addEventListener('interrupted', () => current() && ch.player.flush());
+  session.addEventListener('interrupted', () => current() && !ch.realVoice && ch.player.flush());
 }
 
 function buildSetup(key) {
@@ -489,14 +527,56 @@ function setLevel(key, rms) {
   $('[data-role="level"]', channels[key].card).style.transform = `scaleX(${level.toFixed(3)})`;
 }
 
+function blockOutput(key, unavailable = false) {
+  const ch = channels[key];
+  ch.player.close();
+  ch.sink = '';
+  if (ch.realVoice) stopChannel(key, 'Cable disconnected during My real voice');
+  const warning = field(key, 'output-warning');
+  warning.textContent = key === 'me'
+    ? 'German audio is off. Install or reconnect VB-CABLE, then choose CABLE Input. Allow microphone access to see devices.'
+    : 'English audio is off. Connect and select your headphones. Allow microphone access to see devices.';
+  if (unavailable) warning.textContent += ' Chrome could not open this output.';
+  warning.hidden = false;
+  syncRealVoice();
+}
+
+async function routeOutput(key) {
+  const ch = channels[key];
+  const select = field(key, 'output');
+  const warning = field(key, 'output-warning');
+  const list = outputs.filter(key === 'me' ? isCableSpeaker : (device) => !isCableSpeaker(device));
+  const saved = settings[key].output;
+  const option = key === 'me' ? new Option('Automatic CABLE Input', 'auto') : new Option('Choose headphones', '');
+  const available = list.some((device) => device.deviceId === saved);
+  select.replaceChildren(option, ...list.map((device) => new Option(device.label, device.deviceId)));
+  if (saved && saved !== 'auto' && !available) select.add(new Option('Saved output unavailable', saved));
+  select.value = saved;
+
+  const ordinaryCable = list.filter(({ label }) => /\bCABLE Input\b/i.test(label));
+  const sink = key === 'me' && saved === 'auto' && ordinaryCable.length === 1
+    ? ordinaryCable[0].deviceId
+    : available ? saved : '';
+  if (!sink) return blockOutput(key);
+  warning.hidden = true;
+  if (!ch.source || ch.sink === sink) return;
+  if (key === 'me') setRealVoice(false);
+  ch.sink = sink;
+  const opened = await ch.player.open(sink);
+  if (opened && ch.sink === sink) syncRealVoice();
+}
+
 async function refreshDevices() {
+  const request = ++deviceRefresh;
   let devices = [];
   try {
-    devices = await listInputDevices();
+    devices = await navigator.mediaDevices.enumerateDevices();
   } catch {
     /* no media devices: only screen sharing is offered */
   }
-  const labelled = devices.filter((d) => d.label);
+  if (request !== deviceRefresh) return;
+  outputs = devices.filter((d) => d.kind === 'audiooutput' && d.label && isPhysicalId(d));
+  const labelled = devices.filter((d) => d.kind === 'audioinput' && d.label);
   const options = labelled.map((d) => new Option(d.label, d.deviceId));
 
   const others = field('others', 'source');
@@ -505,12 +585,26 @@ async function refreshDevices() {
   others.replaceChildren(new Option('Shared tab or screen', 'display'), ...(labelled.length ? [inputs] : []));
 
   const me = field('me', 'source');
-  me.replaceChildren(...(labelled.length ? options : [new Option('Default microphone', 'default')]));
+  const microphones = labelled.filter((d) => !isCableMic(d) && isPhysicalId(d));
+  me.replaceChildren(...(microphones.length
+    ? microphones.map((d) => new Option(d.label, d.deviceId))
+    : [new Option('Default microphone (after permission)', 'default')]));
 
   for (const key of Object.keys(channels)) {
     const select = field(key, 'source');
     select.value = settings[key].source;
-    if (select.selectedIndex < 0) select.selectedIndex = 0;
+    if (select.selectedIndex < 0) {
+      if (key === 'me' && settings.me.source !== 'default') {
+        select.add(new Option('Saved microphone unavailable', settings.me.source));
+        select.value = settings.me.source;
+      } else {
+        const defaultMic = labelled.find((d) => d.deviceId === 'default' && !isCableMic(d));
+        const equivalent = microphones.find((d) => defaultMic?.groupId && defaultMic.groupId === d.groupId);
+        if (key === 'me' && equivalent) select.value = equivalent.deviceId;
+        else select.selectedIndex = 0;
+      }
+    }
+    routeOutput(key);
   }
   updateOverview();
 }
@@ -606,6 +700,7 @@ function bindControls() {
     const source = field(key, 'source');
     const target = field(key, 'target');
     const listen = field(key, 'listen');
+    const output = field(key, 'output');
     fillLanguages(target);
     target.value = s.target;
     enabled.checked = s.enabled;
@@ -638,12 +733,44 @@ function bindControls() {
     listen.addEventListener('change', () => {
       s.listen = listen.checked;
       saveSettings();
-      if (!s.listen) channels[key].player.flush();
+      if (!s.listen && !channels[key].realVoice) channels[key].player.flush();
+    });
+    output.addEventListener('change', () => {
+      s.output = output.value;
+      saveSettings();
+      routeOutput(key);
     });
     setStatus(key, 'stopped');
   }
 
   const panel = $('.settings');
+  const headphones = $('#headphones');
+  headphones.checked = settings.headphones;
+  headphones.addEventListener('change', () => {
+    settings.headphones = headphones.checked;
+    saveSettings();
+  });
+  const muteOriginal = $('#mute-original');
+  muteOriginal.checked = settings.muteOriginal;
+  muteOriginal.addEventListener('change', () => {
+    settings.muteOriginal = muteOriginal.checked;
+    saveSettings();
+  });
+  $('#real-voice').addEventListener('click', () => {
+    const ch = channels.me;
+    if (ch.source && ch.player.ready) setRealVoice(!ch.realVoice);
+  });
+  $('#show-devices').addEventListener('click', async () => {
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      await refreshDevices();
+    } catch (error) {
+      toast(mediaErrorMessage(error));
+    } finally {
+      stream?.getTracks().forEach((track) => track.stop());
+    }
+  });
   panel.addEventListener('toggle', () => {
     if (panel.open) panel.scrollIntoView({ block: 'nearest' });
   });
@@ -779,8 +906,8 @@ function tick() {
   }
   const cost = inputMin * PRICE_PER_MIN.input + outputMin * PRICE_PER_MIN.output + copilot.cost;
   const el = $('#cost');
-  el.textContent = `$${cost.toFixed(2)}`;
-  el.title = `Estimate at paid-tier rates: ${inputMin.toFixed(1)} min of audio sent, ${outputMin.toFixed(1)} min of translated audio received. Copilot: $${copilot.cost.toFixed(4)}.`;
+  el.textContent = `$${cost.toFixed(2)} · Only for paid accounts`;
+  el.title = `Estimate at paid-tier rates: ${inputMin.toFixed(1)} min of audio sent, ${outputMin.toFixed(1)} min of translated audio received.`;
 }
 
 async function init() {
