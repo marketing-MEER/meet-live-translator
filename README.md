@@ -30,8 +30,9 @@ German, you hear English. Any language pair the model supports works the same wa
 - ✅ **One double-click to start** on Windows: `start.cmd` opens Chrome with the translator
 - ✅ Free, MIT licensed. Your key stays on your PC and is never written into the project folder.
 
-Built on [sacconazzo/audio-live-translation](https://github.com/sacconazzo/audio-live-translation) (MIT), with a
-Windows launcher, Meet audio routing and a free-tier safety check added.
+Built on **audio-live-translation** by [sacconazzo](https://github.com/sacconazzo) (MIT), with a Windows launcher,
+Meet audio routing and a free-tier safety check added. The original repository is no longer public; this repo
+keeps its full history and license.
 
 ## 📊 Why this matters
 
@@ -124,9 +125,9 @@ to other users in the EEA.
 
 <details><summary><b>Does it work on Mac?</b></summary>
 
-The one-click launcher is Windows only. On a Mac, use the original
-[audio-live-translation](https://github.com/sacconazzo/audio-live-translation) project with BlackHole as the
-virtual cable.
+The one-click launcher is Windows only. On a Mac, run the app directly (`corepack enable`, `yarn install`,
+`cp .env.example .env` with your key, `yarn start`, then open `http://localhost:5173` in Chrome) and use
+BlackHole as the virtual cable.
 </details>
 
 ## 🧪 Tests
